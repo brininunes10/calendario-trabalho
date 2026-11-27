@@ -124,8 +124,9 @@ test('"Arquivar" parte da versão guardada; com alterações por guardar pede pa
   const daNota = async () => (await ler(page, 'nota_versoes')).filter((x) => x.nota_id === '33333333-0000-4000-8000-000000000005');
   expect(await daNota()).toHaveLength(1);
 
-  // Fechar sem guardar e arquivar: a versão arquivada tem o texto guardado.
+  // Fechar sem guardar (confirma descartar) e arquivar: a versão arquivada tem o texto guardado.
   await page.keyboard.press('Escape');
+  await nota.getByRole('button', { name: 'Descartar' }).click();
   await expect(nota).toHaveCount(0);
   await cartao(page, original).click();
   nota = editor(page, 'Nota de 18 de novembro');
@@ -299,12 +300,12 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   await page.getByLabel('Pessoa').selectOption('Chefia de exemplo');
   await page.getByLabel('Incluir histórico').check();
   await page.getByLabel('Incluir comparação com o recibo').check();
-  await page.getByRole('button', { name: 'Exportar PDF' }).click();
+  await page.getByRole('button', { name: 'Imprimir ou guardar PDF' }).click();
   await expect.poll(() => page.evaluate(() => globalThis.__impressoes)).toBe(1);
   const imp = page.locator('.impressao');
   await expect(imp).toContainText('Período: novembro de 2026');
   await expect(imp).toContainText('Pessoa: Chefia de exemplo');
-  await expect(imp).toContainText('Recibo de novembro por registar');
+  await expect(imp).toContainText('O recibo de novembro ainda não foi registado');
   await expect(imp.locator('.imp-nota')).toHaveCount(2);
   await expect(imp).toContainText('Versão 1');
   // No ecrã a vista de impressão não aparece.
@@ -320,9 +321,9 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   // Junho tem um anexo: aparece por nome e data.
   await filtrarMes(page, 'junho de 2026');
   await page.getByLabel('Pessoa').selectOption('');
-  await page.getByRole('button', { name: 'Exportar PDF' }).click();
+  await page.getByRole('button', { name: 'Imprimir ou guardar PDF' }).click();
   await expect(imp).toContainText('Declaração de presença.svg');
-  await expect(imp).toContainText('Recibo de junho por registar');
+  await expect(imp).toContainText('O recibo de junho ainda não foi registado');
 });
 
 test('nota criada sem rede aparece logo e fica por enviar; com rede é enviada', async ({ page, context }) => {
@@ -416,4 +417,53 @@ test('nota sem tipo não se guarda e diz porquê', async ({ page }) => {
   await nota.getByRole('button', { name: 'Guardar' }).click();
   await expect(nota.getByRole('alert')).toHaveText('Escolha o tipo de nota.');
   await expect(nota).toBeVisible();
+});
+
+test('editor com alterações: Esc pergunta antes de descartar; sem alterações fecha logo', async ({ page }) => {
+  await abrirMes(page);
+  await irParaNotas(page);
+  await page.getByRole('button', { name: 'Nova nota' }).click();
+  const nota = editor(page, 'Nova nota');
+  await expect(nota).toBeVisible();
+  // Sem nada escrito, Esc fecha logo.
+  await page.keyboard.press('Escape');
+  await expect(nota).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Nova nota' }).click();
+  await nota.getByLabel('Texto').fill('Texto importante que não se pode perder.');
+  await page.keyboard.press('Escape');
+  const pergunta = nota.getByRole('group', { name: 'Descartar as alterações?' });
+  await expect(pergunta).toBeVisible();
+  await expect(pergunta.getByRole('button', { name: 'Continuar a editar' })).toBeFocused();
+  // Continuar a editar: o texto fica.
+  await pergunta.getByRole('button', { name: 'Continuar a editar' }).click();
+  await expect(pergunta).toBeHidden();
+  await expect(nota.getByLabel('Texto')).toHaveValue('Texto importante que não se pode perder.');
+  // Esc com a pergunta à vista também continua a editar.
+  await page.keyboard.press('Escape');
+  await expect(pergunta).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pergunta).toBeHidden();
+  await expect(nota).toBeVisible();
+  // O botão Fechar também pergunta; Descartar fecha.
+  await nota.getByRole('button', { name: 'Fechar' }).click();
+  await pergunta.getByRole('button', { name: 'Descartar' }).click();
+  await expect(nota).toHaveCount(0);
+  expect((await ler(page, 'nota_versoes')).some((v) => v.texto.startsWith('Texto importante'))).toBe(false);
+});
+
+test('editor com alterações: tocar fora não fecha sem confirmar', async ({ page }) => {
+  await abrirMes(page);
+  await page.locator('.notas-mes .nota').first().click();
+  const nota = page.getByRole('dialog', { name: /^Nota de/ });
+  await expect(nota).toBeVisible();
+  await nota.getByLabel('Texto').fill('Mudança por guardar');
+  // Toque no fundo, fora da folha (em cima no telemóvel, à esquerda no computador).
+  await page.mouse.click(30, 30);
+  await expect(nota.getByRole('group', { name: 'Descartar as alterações?' })).toBeVisible();
+  await expect(nota.getByLabel('Texto')).toHaveValue('Mudança por guardar');
+  await nota.getByRole('button', { name: 'Continuar a editar' }).click();
+  await nota.getByRole('button', { name: 'Guardar' }).click();
+  await expect(nota).toHaveCount(0);
+  expect((await ler(page, 'nota_versoes')).some((v) => v.texto === 'Mudança por guardar')).toBe(true);
 });

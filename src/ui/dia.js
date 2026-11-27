@@ -87,9 +87,9 @@ export function abrirDia(data) {
     if (e.feriado && e.tipo !== 'feriado') estadoTxt.textContent += ` Feriado: ${e.feriado}.`;
     for (const b of corpo.querySelectorAll('.tipo')) b.setAttribute('aria-pressed', String(b.dataset.tipo === e.tipo));
     reporLinha.hidden = !e.marcado;
-    corpo.querySelector('.repor-ajuda').textContent = `Volta a ${aparencia(semMarca).nome}.`;
+    corpo.querySelector('.repor-ajuda').textContent = `Fica outra vez como ${aparencia(semMarca).nome}.`;
     ajuda.textContent = NOME[e.tipo]
-      ? `Marca ${NOME[e.tipo]} nos dias úteis desde este dia até à data escolhida, sem fins de semana nem feriados.`
+      ? `Marca ${NOME[e.tipo]} em todos os dias úteis, deste dia até à data escolhida. Fins de semana e feriados ficam como estão.`
       : 'Escolha primeiro um tipo para este dia.';
     const lista = corpo.querySelector('.dia-notas .lista');
     lista.replaceChildren(...notas.map(cartaoNota));
@@ -143,7 +143,7 @@ export function abrirDia(data) {
     }
     // Conta só os dias que mudaram (os que já tinham o tipo ficam como estavam).
     const n = mudar.length;
-    aplicarEstado.textContent = n ? `${n === 1 ? '1 dia alterado' : `${n} dias alterados`} para ${NOME[tipo]}.` : 'Esses dias já estavam marcados.';
+    aplicarEstado.textContent = n ? `${n === 1 ? '1 dia alterado' : `${n} dias alterados`} para ${NOME[tipo]}.` : 'Esses dias já tinham este tipo.';
   });
 
   corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota(null, { data }));

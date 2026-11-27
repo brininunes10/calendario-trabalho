@@ -17,46 +17,63 @@
 /* ---------- Grelha ---------- */
 
 .semana, .grelha { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+/* Ecrãs muito estreitos (< 360 px): sete quadrados de 44 px não cabem; os dias ficam mais altos que largos. */
+@media (max-width: 359px) {
+  .semana, .grelha { gap: 3px; }
+  .grelha .dia { aspect-ratio: auto; }
+}
 .semana { margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); text-align: center; }
 
 .dia {
+  /* --borda: contorno do tipo (por dentro); hoje troca-o por 2 px em --accent; o foco junta-lhe um halo. */
+  --borda: inset 0 0 0 1px var(--line);
   position: relative;
   aspect-ratio: 1;
   min-height: 44px;
   display: grid; place-items: center;
   border-radius: var(--r-dia-compacto);
   background: var(--card);
-  box-shadow: inset 0 0 0 1px rgba(213, 221, 232, .6);
+  box-shadow: var(--borda);
   color: var(--ink);
   font-size: 15px; font-weight: 600;
   transition: transform var(--t-toque) var(--ease-out);
 }
 .dia:active { transform: scale(.96); }
 .dia .rotulo { display: none; }
+/* Telemóvel: a letra do tipo por baixo do número (F, L, TL, Fer, Fa), na cor do tipo. */
+.dia .marca {
+  position: absolute; left: 0; right: 0; bottom: 4px;
+  font-size: 11px; font-weight: 600; line-height: 1; text-align: center; letter-spacing: -.01em;
+}
+.dia:has(.marca) .n { margin-bottom: 9px; }
 .dia .ponto {
   position: absolute; top: 5px; right: 5px;
   width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
 }
 
-.dia.fer { background: var(--fer-bg); color: var(--fer-ink); box-shadow: none; }
-.dia.lic { background: var(--lic-bg); color: var(--lic-ink); box-shadow: none; }
-.dia.hol { background: var(--hol-bg); color: var(--hol-ink); box-shadow: none; }
-.dia.we { background: var(--we-bg); color: var(--we-ink); box-shadow: none; }
+.dia.fer { background: var(--fer-bg); color: var(--fer-ink); --borda: 0 0 #0000; }
+.dia.lic { background: var(--lic-bg); color: var(--lic-ink); --borda: 0 0 #0000; }
+.dia.hol { background: var(--hol-bg); color: var(--hol-ink); --borda: 0 0 #0000; }
+.dia.we { background: var(--we-bg); color: var(--we-ink); --borda: 0 0 #0000; }
 .dia.fa, .legenda .fa, .tipo.fa {
   background: repeating-linear-gradient(135deg, var(--fa-risca) 0 4px, transparent 4px 8px), var(--fa-bg);
   color: var(--fa-ink);
 }
-.dia.fa { box-shadow: none; }
+.dia.fa { --borda: 0 0 #0000; }
 .dia.tl, .legenda .tl {
   background: repeating-linear-gradient(135deg, var(--tl-risca) 0 4px, var(--card) 4px 8px);
   color: var(--ink);
 }
-.dia.fora { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line); font-weight: 500; }
+.dia.fora { background: transparent; color: var(--ink-2); font-weight: 500; }
 /* Só os dias úteis simples esbatem no futuro (os outros cairiam abaixo de 3:1). */
 .dia.trabalho.futuro { opacity: .62; }
-.dia.hoje { outline: 2px solid var(--accent); outline-offset: -2px; opacity: 1; }
+.dia.hoje { --borda: inset 0 0 0 2px var(--accent); opacity: 1; }
 .dia.hoje .n { color: var(--accent); }
-.dia.hoje:focus-visible { outline-offset: 2px; }
+/* Foco: anel por fora com halo, para não se confundir com o contorno de hoje (por dentro). */
+.dia:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+  box-shadow: var(--borda), 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
+}
 
 .legenda {
   list-style: none; padding: 0;
@@ -65,13 +82,19 @@
 }
 .legenda i {
   display: inline-block; width: 12px; height: 12px; border-radius: 4px; vertical-align: -1px; margin-right: 6px;
-  box-shadow: inset 0 0 0 1px rgba(213, 221, 232, .8);
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 .legenda .trabalho { background: var(--card); }
-.legenda .fer { background: var(--fer-bg); }
-.legenda .lic { background: var(--lic-bg); }
-.legenda .hol { background: var(--hol-bg); }
+.legenda .fer { background: var(--fer-bg); color: var(--fer-ink); }
+.legenda .lic { background: var(--lic-bg); color: var(--lic-ink); }
+.legenda .hol { background: var(--hol-bg); color: var(--hol-ink); }
 .legenda .we { background: var(--we-bg); }
+/* Telemóvel: a legenda do mês repete a letra que aparece nos dias. */
+.mes .legenda li { display: inline-flex; align-items: center; }
+.mes .legenda i {
+  width: auto; min-width: 22px; height: 18px; padding: 0 4px; border-radius: 5px; vertical-align: 0; flex: none;
+  font: normal 600 11px/18px var(--letra); text-align: center;
+}
 
 /* ---------- Resumo ---------- */
 
@@ -117,9 +140,14 @@
 .nota-quando b { display: block; font-size: 20px; color: var(--ink); }
 .nota-corpo { display: grid; gap: 2px; min-width: 0; }
 .nota-tipo { font-size: 13px; font-weight: 600; color: var(--accent); }
-.nota-texto { font-size: 15px; overflow-wrap: anywhere; }
+.nota-texto {
+  font-size: 15px; overflow-wrap: anywhere; white-space: pre-line;
+  /* Nos cartões, até 3 linhas; o texto completo está no editor. */
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
 .nota-meta { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .vazio-texto { font-size: 15px; color: var(--ink-2); }
+.notas-mes .ver-todas { width: 100%; margin-top: 0; }
 
 /* ---------- Detalhe do dia ---------- */
 
@@ -185,11 +213,16 @@
     font-size: 18px; text-align: left;
   }
   .dia .rotulo { display: block; font-size: 12px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+  /* No computador cada dia diz o nome do tipo: sem letra, e a legenda volta aos quadradinhos. */
+  .dia .marca { display: none; }
+  .dia:has(.marca) .n { margin-bottom: 0; }
+  .mes .legenda i { width: 12px; min-width: 0; height: 12px; padding: 0; border-radius: 4px; vertical-align: -1px; font-size: 0; }
   .dia .ponto { top: 7px; right: 7px; }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .dia.trabalho:hover, .dia.fora:hover { background: var(--card); box-shadow: inset 0 0 0 1px var(--accent); }
+  .dia.trabalho:hover, .dia.fora:hover { background: var(--card); }
+  .dia.trabalho:not(.hoje):hover, .dia.fora:not(.hoje):hover { --borda: inset 0 0 0 1px var(--accent); }
   .dia:not(.trabalho):not(.fora):hover { filter: brightness(.97); }
   .nota:hover, .botao-sec:hover { box-shadow: inset 0 0 0 1px var(--accent); }
 }

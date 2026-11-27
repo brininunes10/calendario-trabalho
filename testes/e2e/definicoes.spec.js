@@ -116,7 +116,7 @@ test('ano futuro (2027 visto em 2026): proposta calculada na hora, sem gravar', 
   await secaoAno(page).getByRole('button', { name: 'Ano seguinte' }).click();
   const s = secaoAno(page);
   await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
-  await expect(s).toContainText('Valores propostos a partir de 2026');
+  await expect(s).toContainText('Estes valores vêm de 2026');
   await expect(s.getByLabel('Data de início')).toHaveValue('2027-01-01');
   await expect(s.getByLabel('Dias de férias')).toHaveValue('22');
   await expect(s.getByLabel('Férias transitadas')).toHaveValue('14');
@@ -155,7 +155,7 @@ test('mudar de ano com alterações por guardar avisa primeiro', async ({ page }
   const s = secaoAno(page);
   await s.getByLabel('Valor diário').fill('7');
   await s.getByRole('button', { name: 'Ano seguinte' }).click();
-  await expect(s.getByRole('alert')).toHaveText('Há alterações por guardar em 2026. Guarde-as, ou toque outra vez na seta para as descartar.');
+  await expect(s.getByRole('alert')).toHaveText('Há alterações por guardar em 2026. Guarde-as ou toque outra vez na seta para as descartar.');
   await expect(s.getByRole('heading', { name: 'Ano de 2026' })).toBeVisible();
   await expect(s.getByLabel('Valor diário')).toHaveValue('7');
   await s.getByRole('button', { name: 'Ano seguinte' }).click();
@@ -264,7 +264,7 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'calendario.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: ficheiro });
   const r2026 = imp.locator('.importar-ano').filter({ hasText: '2026:' });
   // 195 trabalhados na demonstração, menos 30/11, 2/12 (férias) e 1/6 (licença).
-  await expect(r2026.locator('.importar-resumo')).toHaveText('2026: 5 trabalho, 2 férias, 1 licença · 1152,00 €');
+  await expect(r2026.locator('.importar-resumo')).toHaveText('2026: 5 dias de trabalho, 2 de férias, 1 de licença · subsídio 1152,00 €');
   expect(pedidos).toHaveLength(1);
   await expect(imp).not.toContainText('2028');
 
@@ -274,14 +274,14 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   await expect(r2027.getByLabel('Dias de férias')).toHaveValue('22');
   await expect(r2027.getByLabel('Valor diário')).toHaveValue('6,00');
   const antes = await r2027.locator('.importar-resumo').textContent();
-  expect(antes).toMatch(/^2027: 2 trabalho, 0 férias, 0 licença · \d+,\d\d\s€$/);
+  expect(antes).toMatch(/^2027: 2 dias de trabalho, 0 de férias, 0 de licença · subsídio \d+,\d\d\s€$/);
   await r2027.getByLabel('Valor diário').fill('5');
   await expect(r2027.locator('.importar-resumo')).not.toHaveText(antes);
   // Nada gravado antes de confirmar.
   expect((await ler(page, 'dias')).find((d) => d.data === '2026-11-30')).toBeUndefined();
 
-  await imp.getByRole('button', { name: 'Confirmar' }).click();
-  await expect(imp.locator('[role="status"]')).toHaveText('Importado: 10 dias gravados.');
+  await imp.getByRole('button', { name: /^Importar/ }).click();
+  await expect(imp.locator('[role="status"]')).toHaveText('Importação feita: 10 dias guardados.');
   const dias = await ler(page, 'dias');
   expect(dias.find((d) => d.data === '2026-11-30').tipo).toBe('ferias');
   expect(dias.find((d) => d.data === '2026-06-01').tipo).toBe('licenca');
@@ -292,7 +292,7 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   // Outra vez o mesmo ficheiro: nada de novo (escreve por data).
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'calendario.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: ficheiro });
   await expect(imp.locator('.importar-ano').filter({ hasText: '2027:' }).getByLabel('Valor diário')).toHaveCount(0);
-  await imp.getByRole('button', { name: 'Confirmar' }).click();
+  await imp.getByRole('button', { name: /^Importar/ }).click();
   await expect(imp.locator('[role="status"]')).toHaveText('Nada a mudar: o calendário já tem estes dias.');
   expect((await ler(page, 'dias')).length).toBe(dias.length);
   expect((await ler(page, 'dias')).find((d) => d.data === '2026-11-30').atualizado_em).toBe(hora);
@@ -303,21 +303,21 @@ test('importar: um erro ao preparar liberta os botões e não grava nada', async
   await abrir(page);
   const imp = page.getByRole('region', { name: 'Importar Excel' });
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-30': 'X' } }) });
-  await expect(imp.locator('.importar-resumo')).toContainText('2026: 0 trabalho, 1 férias');
+  await expect(imp.locator('.importar-resumo')).toContainText('2026: 0 dias de trabalho, 1 de férias');
   // A próxima leitura da cópia local falha uma vez.
   await page.evaluate(async () => {
     const { estado } = await import('/src/app.js');
     const original = estado.ctx;
     estado.ctx = () => { estado.ctx = original; return Promise.reject(new Error('falha inventada')); };
   });
-  await imp.getByRole('button', { name: 'Confirmar' }).click();
+  await imp.getByRole('button', { name: /^Importar/ }).click();
   await expect(imp.getByRole('alert')).toHaveText('Não foi possível preparar a importação. Nada foi guardado. Tente outra vez.');
-  await expect(imp.getByRole('button', { name: 'Confirmar' })).toBeEnabled();
+  await expect(imp.getByRole('button', { name: /^Importar/ })).toBeEnabled();
   await expect(imp.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
   expect((await ler(page, 'dias')).find((d) => d.data === '2026-11-30')).toBeUndefined();
   // Tentar outra vez já funciona.
-  await imp.getByRole('button', { name: 'Confirmar' }).click();
-  await expect(imp.locator('[role="status"]')).toHaveText('Importado: 1 dia gravado.');
+  await imp.getByRole('button', { name: /^Importar/ }).click();
+  await expect(imp.locator('[role="status"]')).toHaveText('Importação feita: 1 dia guardado.');
 });
 
 test('importar um ficheiro que não é o calendário avisa', async ({ page }) => {
@@ -328,7 +328,7 @@ test('importar um ficheiro que não é o calendário avisa', async ({ page }) =>
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['nada']]), 'Folha1');
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'outro.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) });
   await expect(imp.getByRole('alert')).toHaveText('O ficheiro não tem folhas com o nome de um ano (2026, 2027…) com dias marcados.');
-  await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+  await expect(imp.getByRole('button', { name: /^Importar/ })).toHaveCount(0);
 });
 
 test.describe('sessão e ligação', () => {
@@ -447,7 +447,7 @@ test('importar: o leitor que não chega da rede a tempo não culpa o ficheiro', 
   const imp = page.getByRole('region', { name: 'Importar Excel' });
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles(umExcel());
   await expect(imp.getByRole('alert')).toHaveText('Não foi possível ler o ficheiro a tempo. Confirme a ligação à internet e tente outra vez.');
-  await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+  await expect(imp.getByRole('button', { name: /^Importar/ })).toHaveCount(0);
 });
 
 test('importar: o ficheiro que não acaba de ler é terminado com uma mensagem clara', async ({ page }) => {
@@ -458,7 +458,7 @@ test('importar: o ficheiro que não acaba de ler é terminado com uma mensagem c
   const imp = page.getByRole('region', { name: 'Importar Excel' });
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles(umExcel());
   await expect(imp.getByRole('alert')).toHaveText('O ficheiro demorou demasiado a ler.');
-  await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+  await expect(imp.getByRole('button', { name: /^Importar/ })).toHaveCount(0);
 });
 
 test('importar: navegador sem workers de módulo recebe uma mensagem própria', async ({ page }) => {
@@ -475,7 +475,7 @@ test('o SheetJS corre num worker, não na página', async ({ page }) => {
   await abrir(page);
   const imp = page.getByRole('region', { name: 'Importar Excel' });
   await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-02': 'V' } }) });
-  await expect(imp.locator('.importar-resumo')).toContainText('2026: 1 trabalho');
+  await expect(imp.locator('.importar-resumo')).toContainText('2026: 1 dia de trabalho');
   // Na página não há sinal do SheetJS (nem módulo carregado, nem global).
   const naPagina = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('xlsx@')) || 'XLSX' in globalThis);
   expect(naPagina).toBe(false);
@@ -509,4 +509,47 @@ test('Definições aparecem logo, sem esperar pela primeira leitura do servidor'
   await s.getByRole('button', { name: 'Ano seguinte' }).click();
   await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Licenças' })).toContainText('Sem licenças registadas.');
+});
+
+test('valores em euros com limite: valor diário até 1000,00 €, pagamento até 1 000 000,00 € e dias até 366', async ({ page }) => {
+  await abrir(page);
+  const s = secaoAno(page);
+  await s.getByLabel('Valor diário').fill('1000,01');
+  await s.getByRole('button', { name: 'Guardar' }).click();
+  await expect(s.getByRole('alert')).toHaveText(/^Escreva um valor diário até 1000,00\s€\.$/);
+  await s.getByLabel('Valor diário').fill('1000');
+  await s.getByRole('button', { name: 'Guardar' }).click();
+  await expect(s.getByRole('status')).toHaveText('Guardado.');
+
+  const pag = page.getByRole('region', { name: 'Pagamentos à parte' });
+  await pag.getByRole('button', { name: 'Novo pagamento' }).click();
+  const f = page.getByRole('dialog', { name: 'Novo pagamento' });
+  await f.getByLabel('Dias').fill('367');
+  await f.getByLabel('Valor').fill('10');
+  await f.getByRole('button', { name: 'Guardar' }).click();
+  await expect(f.getByRole('alert')).toHaveText('Escreva os dias pagos, de 0 a 366.');
+  await f.getByLabel('Dias').fill('3');
+  await f.getByLabel('Valor').fill('999 999 999,99');
+  await f.getByRole('button', { name: 'Guardar' }).click();
+  await expect(f.getByRole('alert')).toHaveText(/^Escreva um valor até 1\s000\s000,00\s€\.$/);
+  const pendentes = await page.evaluate(async () => (await import('/src/app.js')).estado.local.fila());
+  expect(pendentes.some((op) => op.tabela === 'pagamentos')).toBe(false);
+  await f.getByLabel('Valor').fill('1 000 000,00');
+  await f.getByRole('button', { name: 'Guardar' }).click();
+  await expect(f).toHaveCount(0);
+  expect((await ler(page, 'pagamentos')).some((p) => p.valor_cent === 100000000)).toBe(true);
+});
+
+test('pagamento com descrição longa: a descrição parte entre palavras e o valor não a aperta', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await abrir(page);
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    await estado.sync.aplicar({ tabela: 'pagamentos', tipo: 'upsert', linha: { id: crypto.randomUUID(), data: '2026-11-02', descricao: 'Pagamento dos dias trabalhados durante a licença de outubro, com o acerto do subsídio de alimentação', dias: 3, valor_cent: 100000000, licenca_id: null } });
+  });
+  const item = page.locator('.def-item').filter({ hasText: 'acerto do subsídio' });
+  const larg = await item.locator('.def-item-titulo span').evaluate((e) => e.getBoundingClientRect().width);
+  const caixa = await item.evaluate((e) => e.getBoundingClientRect().width);
+  expect(larg).toBeGreaterThan(caixa * 0.6);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });

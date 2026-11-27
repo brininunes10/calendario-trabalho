@@ -69,9 +69,9 @@ function mudancas(antes, depois, anexos) {
   const oa = new Set(antes.anexos_ocultos ?? []);
   const od = new Set(depois.anexos_ocultos ?? []);
   for (const id of od) if (!oa.has(id)) m.push(`Anexo escondido: ${nome(id)}`);
-  for (const id of oa) if (!od.has(id)) m.push(`Anexo outra vez à vista: ${nome(id)}`);
+  for (const id of oa) if (!od.has(id)) m.push(`Anexo de novo à vista: ${nome(id)}`);
   if (!antes.arquivada && depois.arquivada) m.push('Arquivada');
-  if (antes.arquivada && !depois.arquivada) m.push('Tirada do arquivo');
+  if (antes.arquivada && !depois.arquivada) m.push('Saiu do arquivo');
   return m;
 }
 
@@ -376,6 +376,10 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
   form.addEventListener('submit', (e) => { e.preventDefault(); gravar(); });
   form.querySelector('.arquivar')?.addEventListener('click', () => gravar({ arquivar: !base.arquivada }));
 
-  const folha = abrirFolha(form, { titulo: existe ? `Nota de ${diaEMes(base.data)}` : 'Nova nota' });
+  const folha = abrirFolha(form, {
+    titulo: existe ? `Nota de ${diaEMes(base.data)}` : 'Nova nota',
+    // Esc, tocar fora ou arrastar com alterações por guardar: pergunta antes de as descartar.
+    sujo: () => novos.length > 0 || !iguais(lerFormulario(base.arquivada), base),
+  });
   return folha;
 }

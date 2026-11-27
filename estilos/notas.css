@@ -73,7 +73,7 @@
 .nota-form { display: grid; min-width: 0; }
 .nota-form .campo { min-width: 0; }
 .nota-info { font-size: 13px; color: var(--ink-2); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
-.nota-info .ligacao { font-size: 13px; min-height: 40px; }
+.nota-info .ligacao { font-size: 13px; min-height: 44px; }
 .nota-arquivada { font-size: 14px; background: var(--card-2); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
 
 /* Aviso: sempre no DOM para os leitores de ecrã; quando vazio fica escondido só visualmente. */
@@ -109,10 +109,10 @@
 }
 .anexos-nota li.pendente { background: var(--card-2); }
 .anexo-nome { grid-column: 1; padding: 6px 0 0; text-align: left; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-button.anexo-nome { color: var(--accent); }
+button.anexo-nome { color: var(--accent); min-height: 44px; padding-top: 0; }
 .anexo-meta { grid-column: 1; font-size: 13px; color: var(--ink-2); padding-bottom: 6px; }
 .anexos-nota li .ligacao { grid-column: 2; grid-row: 1 / span 2; padding: 0 8px; }
-.anexos-escondidos summary { font-size: 14px; color: var(--ink-2); min-height: 40px; display: flex; align-items: center; cursor: pointer; }
+.anexos-escondidos summary { font-size: 14px; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; cursor: pointer; }
 .anexos-escondidos ul { margin-bottom: 6px; }
 
 .juntar { position: relative; width: 100%; margin-top: 4px; cursor: pointer; }

@@ -1,4 +1,4 @@
-// Ecrãs de entrada: "Ligar ao Supabase" (endereço e chave) e "Entrar" (email e palavra-passe).
+// Ecrãs de entrada: "Ligar ao Supabase" (endereço e chave) e "Entrar" (e-mail e palavra-passe).
 
 const SIMBOLO = '<img class="simbolo" src="icones/icone.svg" alt="" width="52" height="52">';
 
@@ -67,10 +67,10 @@ function mensagemEntrada(error) {
     return 'A conta ainda não está confirmada. Confirme-a no painel do Supabase.';
   }
   if (/invalid login|invalid credentials|invalid_credentials/i.test(m) || error?.code === 'invalid_credentials') {
-    return 'Email ou palavra-passe errados.';
+    return 'E-mail ou palavra-passe errados.';
   }
   if (/rate limit|too many|security purposes/i.test(error?.message ?? '') || error?.status === 429) {
-    return 'Foram feitas demasiadas tentativas. Espere um minuto e tente outra vez.';
+    return 'Demasiadas tentativas seguidas. Espere um minuto e tente outra vez.';
   }
   return m ? `Não foi possível entrar. Tente outra vez. (Detalhe técnico: ${m})` : 'Não foi possível entrar. Tente outra vez.';
 }
@@ -80,11 +80,11 @@ export function mostrarEntrar(raiz, auth) {
   return new Promise((resolver, rejeitar) => {
     const el = caixa(raiz, `
       <h1>Entrar</h1>
-      <p class="explica">Use o email e a palavra-passe da sua conta.</p>
+      <p class="explica">Use o e-mail e a palavra-passe da sua conta.</p>
       <form novalidate>
         <p class="alerta" role="alert"></p>
         <div class="campo">
-          <label for="entrar-email">Email</label>
+          <label for="entrar-email">E-mail</label>
           <input id="entrar-email" name="email" type="email" inputmode="email" autocomplete="username"
             autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
         </div>
@@ -117,7 +117,7 @@ export function mostrarEntrar(raiz, auth) {
       const email = form.email.value.trim();
       const password = form.password.value;
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        alerta.textContent = 'Escreva um email completo, como nome@exemplo.pt.';
+        alerta.textContent = 'Escreva um e-mail completo, como nome@exemplo.pt.';
         form.email.focus();
         return;
       }
@@ -137,6 +137,8 @@ export function mostrarEntrar(raiz, auth) {
         alerta.textContent = mensagemEntrada(erro);
         ocupado(botao, false);
         aEntrar = false;
+        // O botão esteve desativado: o foco volta à palavra-passe, pronta a escrever outra vez.
+        form.password.select();
       }
     });
     form.email.focus({ preventScroll: true });

@@ -8,10 +8,7 @@
 .def-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 6px; }
 .def-cabeca h2 { font-size: 17px; font-weight: 650; }
 .def-explica { font-size: 14px; color: var(--ink-2); margin-bottom: 12px; }
-.def-aviso {
-  font-size: 15px; background: var(--card-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px;
-  box-shadow: inset 3px 0 0 var(--accent);
-}
+.def-aviso { font-size: 15px; background: var(--card-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px; }
 
 .def-grelha { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 12px; }
 .def-par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -28,7 +25,9 @@
   transition: transform var(--t-toque) var(--ease-out);
 }
 .def-item:active { transform: scale(.98); }
-.def-item-titulo { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.def-item-titulo { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 12px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+/* A descrição parte entre palavras; o valor passa para a linha de baixo quando não cabe ao lado. */
+.def-item-titulo span { flex: 1 1 12ch; min-width: 12ch; overflow-wrap: break-word; }
 .def-item-titulo b { flex: none; font-weight: 650; white-space: nowrap; }
 .def-item-meta { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
 .def-novo { width: 100%; }

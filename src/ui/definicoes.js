@@ -6,9 +6,9 @@ import { caminhoAnexo } from '../dados/local.js';
 import { configAno } from '../logica/dias.js';
 import { propostaAno } from '../logica/anos.js';
 import { diaDaSemana, intervalo, dataValida } from '../logica/datas.js';
-import { euros, paraCent, dataLonga, diaEMes } from '../logica/formato.js';
+import { euros, paraCent, dataLonga, diaEMes, MAX_VALOR_DIARIO_CENT, MAX_VALOR_CENT } from '../logica/formato.js';
 import { prepararImportacao, folhasValidas } from '../logica/importar-excel.js';
-import { abrirFolha } from './folha.js';
+import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
@@ -20,6 +20,7 @@ export const opcoesImportacao = { carregarMs: 30000, limiteMs: 20000 };
 const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const LIMITE_XLSX = 10 * 1024 * 1024;
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
+const ERRO_VALOR_DIARIO = `Escreva um valor diário até ${euros(MAX_VALOR_DIARIO_CENT)}.`;
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const dias = (n) => (n === 1 ? '1 dia' : `${n} dias`);
@@ -80,7 +81,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
       // Alterações por guardar: o primeiro toque avisa, o segundo (na mesma seta) descarta-as.
       if (estadoAno.sujo && estadoAno.avisouPasso !== b.dataset.passo) {
         estadoAno.avisouPasso = b.dataset.passo;
-        formAno.querySelector('.alerta').textContent = `Há alterações por guardar em ${ano}. Guarde-as, ou toque outra vez na seta para as descartar.`;
+        formAno.querySelector('.alerta').textContent = `Há alterações por guardar em ${ano}. Guarde-as ou toque outra vez na seta para as descartar.`;
         return;
       }
       ano += Number(b.dataset.passo);
@@ -143,7 +144,7 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
   const focado = form.contains(document.activeElement) ? document.activeElement.name : null;
   form.dataset.ano = String(ano);
   const aviso = linha ? '' : proposta
-    ? `Este ano ainda não tem definições. Valores propostos a partir de ${ano - 1} (férias por gozar contadas hoje); guarde para os fixar.`
+    ? `Este ano ainda não tem definições. Estes valores vêm de ${ano - 1} (férias por gozar contadas até hoje). Guarde para os manter.`
     : 'Este ano ainda não tem definições. Confirme os valores e guarde.';
   form.innerHTML = `${aviso ? `<p class="def-aviso">${aviso}</p>` : ''}
     <p class="alerta" role="alert"></p>
@@ -169,7 +170,7 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
         <span class="ajuda" id="def-transitadas-ajuda">Por gozar do ano anterior. Usar até 30 de abril.</span>
       </div>
     </div>
-    <label class="caixa"><input type="checkbox" name="carnaval"${v.carnaval ? ' checked' : ''}>Carnaval como feriado (tolerância)</label>
+    <label class="caixa"><input type="checkbox" name="carnaval"${v.carnaval ? ' checked' : ''}>Contar o Carnaval como feriado (tolerância de ponto)</label>
     <div class="def-guardar">
       <button type="submit" class="botao" name="guardar">Guardar</button>
       <p class="def-estado" role="status"></p>
@@ -193,6 +194,7 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
     if (transitadas == null) return falha('Escreva as férias transitadas, de 0 a 99.', f.transitadas);
     const cent = paraCent(f.valor.value);
     if (cent == null || Number.isNaN(cent)) return falha('Escreva o valor diário em euros, por exemplo 6,00.', f.valor);
+    if (cent > MAX_VALOR_DIARIO_CENT) return falha(ERRO_VALOR_DIARIO, f.valor);
     const botao = form.querySelector('[type="submit"]');
     ocupar([botao], true);
     try {
@@ -369,7 +371,9 @@ async function abrirLicenca(id) {
     <div class="def-apagar"></div>`;
   const alerta = form.querySelector('.alerta');
   const documento = doc.ligar(form, alerta);
+  let inicial = retrato(form);
   const folha = abrirFolha(form, {
+    sujo: () => retrato(form) !== inicial,
     titulo: atual ? `Licença de ${periodo(atual.inicio, atual.fim)}` : 'Nova licença',
     devolverFoco: () => (document.querySelector(`[data-licenca="${CSS.escape(licId)}"]`) ?? document.querySelector('.nova-licenca'))?.focus({ preventScroll: true }),
   });
@@ -389,7 +393,7 @@ async function abrirLicenca(id) {
       { tabela: 'licencas', tipo: 'upsert', linha: { id: licId, inicio: f.inicio.value, fim: f.fim.value, descricao: f.descricao.value.trim() } },
       d, { licenca_id: licId },
     );
-    if (erro === 'parcial') { alerta.textContent = 'A licença ficou guardada; o comprovativo não. Junte-o outra vez.'; f.documento.value = ''; }
+    if (erro === 'parcial') { alerta.textContent = 'A licença ficou guardada; o comprovativo não. Junte-o outra vez.'; f.documento.value = ''; inicial = retrato(form); }
     else if (erro) alerta.textContent = erro;
     ocupar(botoes(), false);
     if (!erro) folha.fechar();
@@ -445,7 +449,9 @@ async function abrirPagamento(id) {
     <div class="def-apagar"></div>`;
   const alerta = form.querySelector('.alerta');
   const documento = doc.ligar(form, alerta);
+  let inicial = retrato(form);
   const folha = abrirFolha(form, {
+    sujo: () => retrato(form) !== inicial,
     titulo: atual ? `Pagamento de ${dataLonga(atual.data)}` : 'Novo pagamento',
     devolverFoco: () => (document.querySelector(`[data-pagamento="${CSS.escape(pagId)}"]`) ?? document.querySelector('.novo-pagamento'))?.focus({ preventScroll: true }),
   });
@@ -457,9 +463,10 @@ async function abrirPagamento(id) {
     const f = form.elements;
     if (!dataValida(f.data.value)) { alerta.textContent = 'Escolha a data do pagamento.'; f.data.focus(); return; }
     const n = inteiro(f.dias.value, 366);
-    if (n == null) { alerta.textContent = 'Escreva os dias pagos (0 ou mais).'; f.dias.focus(); return; }
+    if (n == null) { alerta.textContent = 'Escreva os dias pagos, de 0 a 366.'; f.dias.focus(); return; }
     const cent = paraCent(f.valor.value);
     if (cent == null || Number.isNaN(cent)) { alerta.textContent = 'Escreva o valor em euros, por exemplo 18,00.'; f.valor.focus(); return; }
+    if (cent > MAX_VALOR_CENT) { alerta.textContent = `Escreva um valor até ${euros(MAX_VALOR_CENT)}.`; f.valor.focus(); return; }
     ocupar(botoes(), true);
     const d = await documento.obter();
     if (alerta.textContent) { ocupar(botoes(), false); return; }
@@ -467,7 +474,7 @@ async function abrirPagamento(id) {
       { tabela: 'pagamentos', tipo: 'upsert', linha: { id: pagId, data: f.data.value, descricao: f.descricao.value.trim(), dias: n, valor_cent: cent, licenca_id: f.licenca.value || null } },
       d, { pagamento_id: pagId },
     );
-    if (erro === 'parcial') { alerta.textContent = 'O pagamento ficou guardado; o documento não. Junte-o outra vez.'; f.documento.value = ''; }
+    if (erro === 'parcial') { alerta.textContent = 'O pagamento ficou guardado; o documento não. Junte-o outra vez.'; f.documento.value = ''; inicial = retrato(form); }
     else if (erro) alerta.textContent = erro;
     ocupar(botoes(), false);
     if (!erro) folha.fechar();
@@ -545,8 +552,8 @@ function lerNoWorker(buffer) {
 
 function montarImportar(caixa) {
   caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-imp-titulo">Importar Excel</h2></div>
-    <p class="def-explica">Lê no aparelho as folhas com o nome de um ano (2026, 2027…): V trabalho, X férias, L licença.
-      Mostra o resumo antes de gravar. Importar outra vez não duplica dias.</p>
+    <p class="def-explica">Lê, neste aparelho, as folhas com o nome de um ano (2026, 2027…). Em cada dia: V = trabalho, X = férias, L = licença.
+      Antes de guardar, mostra um resumo para confirmar. Pode importar o mesmo ficheiro outra vez sem duplicar dias.</p>
     <p class="alerta" role="alert"></p>
     <label class="botao-sec juntar def-escolher">Escolher ficheiro do Excel<input type="file" accept=".xlsx,${TIPO_XLSX}"></label>
     <div class="importar-previa"></div>
@@ -581,7 +588,7 @@ function montarImportar(caixa) {
     estadoTexto.textContent = '';
     previa.innerHTML = '';
     if (!f) return;
-    if (f.size > LIMITE_XLSX) { alerta.textContent = 'O ficheiro tem mais de 10 MB. Não parece o calendário.'; input.value = ''; return; }
+    if (f.size > LIMITE_XLSX) { alerta.textContent = 'O ficheiro tem mais de 10 MB, demasiado para ser o calendário. Escolha o Excel do calendário (.xlsx).'; input.value = ''; return; }
     escolher.setAttribute('aria-busy', 'true');
     estadoTexto.textContent = 'A ler o ficheiro…';
     try {
@@ -617,16 +624,17 @@ function montarImportar(caixa) {
       nova: true,
       erro: !dataValida(inicio) || inicio.slice(0, 4) !== String(ano) ? ['inicio', `Escolha a data de início, em ${ano}.`]
         : ferias == null ? ['ferias', 'Escreva os dias de férias, de 0 a 99.']
-          : cent == null || Number.isNaN(cent) ? ['valor', 'Escreva o valor diário em euros, por exemplo 6,00.'] : null,
+          : cent == null || Number.isNaN(cent) ? ['valor', 'Escreva o valor diário em euros, por exemplo 6,00.']
+            : cent > MAX_VALOR_DIARIO_CENT ? ['valor', ERRO_VALOR_DIARIO] : null,
     };
   }
 
-  const textoResumo = (r, cent) => `${r.ano}: ${r.trabalho} trabalho, ${r.ferias} férias, ${r.licenca} licença · ${cent == null ? '—' : euros(cent)}`;
+  const textoResumo = (r, cent) => `${r.ano}: ${r.trabalho === 1 ? '1 dia' : `${r.trabalho} dias`} de trabalho, ${r.ferias} de férias, ${r.licenca} de licença · subsídio ${cent == null ? '—' : euros(cent)}`;
 
   async function desenharPrevia() {
     const ctx = await estado.ctx();
     const hoje = estado.hoje();
-    previa.innerHTML = `<p class="def-explica">Confirme antes de gravar:</p>${folhas.map((folha) => {
+    previa.innerHTML = `<p class="def-explica">Confirme antes de guardar:</p>${folhas.map((folha) => {
       const { cfg, nova } = configDe(ctx, folha.ano, null);
       const p = prepararImportacao(folha, ctx, cfg, hoje);
       const k = `imp-${folha.ano}`;
@@ -640,7 +648,7 @@ function montarImportar(caixa) {
         </div>` : ''}
       </div>`;
     }).join('')}
-      <div class="def-sim-nao"><button type="button" class="botao confirmar">Confirmar</button><button type="button" class="botao-sec cancelar">Cancelar</button></div>`;
+      <div class="def-sim-nao"><button type="button" class="botao confirmar">${folhas.length === 1 ? 'Importar' : `Importar ${folhas.length} anos`}</button><button type="button" class="botao-sec cancelar">Cancelar</button></div>`;
 
     previa.querySelector('.cancelar').addEventListener('click', () => { limpar(); escolher.querySelector('input').focus(); });
     previa.querySelector('.confirmar').addEventListener('click', confirmar);
@@ -699,7 +707,7 @@ function montarImportar(caixa) {
         return;
       }
       limpar();
-      estadoTexto.textContent = n ? `Importado: ${n === 1 ? '1 dia gravado' : `${n} dias gravados`}.` : 'Importado: só as definições do ano.';
+      estadoTexto.textContent = n ? `Importação feita: ${n === 1 ? '1 dia guardado' : `${n} dias guardados`}.` : 'Importação feita: só as definições do ano.';
       escolher.querySelector('input').focus({ preventScroll: true });
       estado.sincronizar();
     } finally {
@@ -731,7 +739,7 @@ function montarLigacao(caixa) {
       <div><dt>Projeto Supabase</dt><dd class="def-endereco"></dd></div>
       <div class="def-conta" hidden><dt>Conta</dt><dd></dd></div>
     </dl>
-    <p class="def-explica">A conta cria-se no painel do Supabase (não há registo na app). A palavra-passe também se muda lá, em Authentication › Users.</p>
+    <p class="def-explica">A conta é criada no painel do Supabase; a app não tem registo. A palavra-passe também se muda lá, em Authentication › Users.</p>
     <p class="alerta" role="alert"></p>
     <div class="def-sim-nao def-confirmar-saida" hidden>
       <button type="button" class="botao-sec perigo sim"></button>

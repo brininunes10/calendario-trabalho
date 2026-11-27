@@ -31,7 +31,7 @@ export function mostrarAno(el, { ano }) {
     </ul>
     <section class="ano-tabela-bloco">
       <div class="ano-rolar" role="region" aria-label="Tabela de ${ano}, mês a mês" tabindex="0"></div>
-      <p class="ano-nota">Pagos e diferença: só meses com recibo.</p>
+      <p class="ano-nota">"Pagos" e "Diferença" só contam os meses com recibo.</p>
       <p class="ano-dica">Deslize a tabela para ver todas as colunas.</p>
     </section>
   </div>`;
@@ -147,6 +147,8 @@ document.addEventListener('keydown', (e) => {
   if (estado.secao !== 'ano' || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
   if (document.querySelector('.folha') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  // Na tabela (região que desliza), as setas deslocam a tabela.
+  if (e.target.closest?.('.ano-rolar, [role="region"]')) return;
   const b = document.querySelector(`.ano-ecra [data-passo="${e.key === 'ArrowLeft' ? -1 : 1}"]`);
   if (!b) return;
   e.preventDefault();

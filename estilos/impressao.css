@@ -20,7 +20,9 @@
   .imp-recibo { margin-bottom: 8pt; break-inside: avoid; }
   .imp-recibo p { margin: 1pt 0; }
 
-  .imp-nota { border-top: .5pt solid #888; padding: 8pt 0; break-inside: avoid; }
+  /* Uma nota longa pode continuar na página seguinte; o título nunca fica sozinho no fim da página. */
+  .imp-nota { border-top: .5pt solid #888; padding: 8pt 0; }
+  .imp-nota h3 { break-inside: avoid; break-after: avoid; }
   .imp-nota p { margin: 2pt 0; overflow-wrap: anywhere; }
   .imp-texto { white-space: pre-wrap; }
   .imp-meta { color: #333; font-size: 9.5pt; }

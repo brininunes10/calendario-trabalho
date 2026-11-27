@@ -17,13 +17,15 @@ const semTags = (html) => { const d = document.createElement('div'); d.innerHTML
 // Os filtros ficam enquanto a app está aberta (voltar a Notas mostra o mesmo).
 let filtros = null;
 
-export function mostrarNotas(el) {
+export function mostrarNotas(el, { mes = null } = {}) {
   filtros ??= { mes: estado.hoje().slice(0, 7), pessoa: '', tipo: '', texto: '', arquivadas: false, historico: false, recibo: false };
+  // Vindo de "Ver as N notas de …" no Mês: só o filtro do mês, para as N estarem todas à vista.
+  if (mes) Object.assign(filtros, { mes, pessoa: '', tipo: '', texto: '', arquivadas: false });
   el.innerHTML = `<div class="notas-ecra" data-pronta="não">
     <header class="topo"><h1 tabindex="-1">Notas</h1><button type="button" class="botao-sec nova-nota">Nova nota</button></header>
     <div class="notas-lado">
       <section class="filtros vidro" aria-label="Filtros">
-        <div class="campo procurar"><label for="notas-texto">Procurar</label><input id="notas-texto" type="search" autocomplete="off" enterkeyhint="search" placeholder="Texto ou nome"></div>
+        <div class="campo procurar"><label for="notas-texto">Procurar</label><input id="notas-texto" type="search" autocomplete="off" enterkeyhint="search" placeholder="Texto ou nome…"></div>
         <div class="filtros-linha">
           <div class="campo"><label for="notas-mes">Mês</label><select id="notas-mes"></select></div>
           <div class="campo"><label for="notas-tipo">Tipo</label><select id="notas-tipo"><option value="">Todos os tipos</option>
@@ -34,10 +36,10 @@ export function mostrarNotas(el) {
       </section>
       <section class="exportar vidro" aria-labelledby="exportar-titulo">
         <h2 id="exportar-titulo">Exportar</h2>
-        <p class="ajuda">Exporta as notas que estão à vista, com os filtros escolhidos.</p>
+        <p class="ajuda">Exporta as notas à vista, com os filtros escolhidos.</p>
         <div class="exportar-botoes">
           <button type="button" class="botao-sec csv">Exportar CSV</button>
-          <button type="button" class="botao-sec pdf">Exportar PDF</button>
+          <button type="button" class="botao-sec pdf">Imprimir ou guardar PDF</button>
         </div>
         <fieldset class="exportar-opcoes"><legend>No PDF</legend>
           <label class="caixa"><input type="checkbox" id="exp-historico"> Incluir histórico</label>
@@ -165,12 +167,24 @@ function textoFiltros(f) {
 
 async function exportarPdf({ lista, tabelas }, f) {
   const ctx = f.recibo ? await estado.ctx() : null;
-  const meses = f.mes ? [f.mes] : [...new Set(lista.map((x) => x.data.slice(0, 7)))].sort();
+  const comNotas = [...new Set(lista.map((x) => x.data.slice(0, 7)))].sort();
+  // Todos os meses do período (também os sem notas), do primeiro ao último com notas.
+  const meses = f.mes ? [f.mes] : [];
+  if (!f.mes && comNotas.length) {
+    let [a, m] = comNotas[0].split('-').map(Number);
+    for (let k = comNotas[0]; k <= comNotas.at(-1);) {
+      meses.push(k);
+      if (++m > 12) { a++; m = 1; }
+      k = `${a}-${String(m).padStart(2, '0')}`;
+    }
+  }
   const periodo = f.mes ? nomeDoMes(f.mes) : (meses.length ? `todos os meses (${nomeDoMes(meses[0])} a ${nomeDoMes(meses.at(-1))})` : 'todos os meses');
 
   let recibos = '';
   if (ctx) {
-    recibos = `<section class="imp-recibos"><h2>Comparação com o recibo</h2>${meses.map((chave) => {
+    // Meses antes da data de início do ano não contam (diriam "0 dias").
+    const contam = meses.filter((chave) => chave >= configAno(Number(chave.slice(0, 4)), ctx).inicio.slice(0, 7));
+    recibos = `<section class="imp-recibos"><h2>Comparação com o recibo</h2>${contam.map((chave) => {
       const [ano, mes] = chave.split('-').map(Number);
       const tm = totaisMes(ano, mes, ctx, estado.hoje());
       const valor = configAno(ano, ctx).valor_diario_cent;

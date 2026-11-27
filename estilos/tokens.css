@@ -18,6 +18,7 @@
   --erro: #9A3A2E;
   --sombra: 0 8px 30px rgba(20, 40, 80, .10);
   --veu: rgba(18, 23, 34, .22);
+  --sombra-borda: rgba(85, 96, 113, .35); /* "há mais para o lado" nas tabelas que deslizam */
 
   /* Tipos de dia (fundo / texto) */
   --fer-bg: #DDF3E3; --fer-ink: #1B6630;
@@ -65,6 +66,7 @@
     --erro: #F4BDB4;
     --sombra: 0 8px 30px rgba(0, 0, 0, .35);
     --veu: rgba(0, 0, 0, .45);
+    --sombra-borda: rgba(163, 172, 189, .35);
 
     --fer-bg: #183A25; --fer-ink: #A9E3B9;
     --lic-bg: #47231F; --lic-ink: #F4BDB4;

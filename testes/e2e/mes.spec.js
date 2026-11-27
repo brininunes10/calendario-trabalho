@@ -52,7 +52,7 @@ test('nota, hoje e dias futuros na grelha', async ({ page }) => {
 
   const hoje = dia(page, '27 de novembro');
   await expect(hoje).toHaveAttribute('aria-current', 'date');
-  expect(await hoje.evaluate((e) => getComputedStyle(e).outlineWidth)).toBe('2px');
+  expect(await hoje.evaluate((e) => getComputedStyle(e).boxShadow)).toMatch(/0px 0px 0px 2px inset/);
 
   // Futuro: só os dias úteis simples ficam esbatidos.
   expect(await dia(page, '30 de novembro').evaluate((e) => getComputedStyle(e).opacity)).toBe('0.62');
@@ -98,7 +98,7 @@ test('"Aplicar até…" marca só os dias úteis (sem fins de semana nem feriado
   await expect(page.locator('.grelha [aria-label$=", Férias"]')).toHaveCount(10);
   // Outra vez: nada muda.
   await folha.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(folha.getByRole('status')).toHaveText('Esses dias já estavam marcados.');
+  await expect(folha.getByRole('status')).toHaveText('Esses dias já tinham este tipo.');
   await expect(dia(page, '7 de março')).toHaveAttribute('aria-label', '7 de março, Fim de semana');
   await expect(dia(page, '16 de março')).toHaveAttribute('aria-label', '16 de março, Trabalho');
 
@@ -174,7 +174,7 @@ test('registar recibo muda a frase da comparação', async ({ page }) => {
 test('sem recibo: mostra o previsto pelo calendário', async ({ page }) => {
   await abrir(page);
   await expect(numero(page, 'pagos no recibo')).toHaveText('—');
-  await expect(page.locator('.resumo .diferenca')).toHaveText('Recibo de novembro por registar. Pelo calendário, a empresa deverá pagar 21 dias (126,00 €): o mesmo que trabalhou.');
+  await expect(page.locator('.resumo .diferenca')).toHaveText('O recibo de novembro ainda não foi registado. Pelo calendário, a empresa deve pagar 21 dias (126,00 €), tantos como os dias trabalhados.');
   await expect(page.getByRole('button', { name: 'Registar recibo' })).toBeVisible();
 });
 
@@ -318,4 +318,118 @@ test('recibo: só fotografia ou PDF; fotografia passa a JPEG reduzido', async ({
   expect(anexos).toHaveLength(1);
   expect(anexos[0]).toMatchObject({ nome: 'recibo.jpg', tipo_mime: 'image/jpeg' });
   expect(anexos[0].caminho).toMatch(/\.jpg$/);
+});
+
+test('telemóvel: o tipo de cada dia vai também numa letra (não só pela cor); a legenda repete-a', async ({ page }, info) => {
+  await abrir(page, '2026-03-31');
+  const marca = (inicio) => dia(page, inicio).locator('.marca');
+  if (ehIphone(info)) {
+    await expect(marca('10 de março')).toHaveText('F');
+    await expect(marca('20 de março')).toHaveText('Fa');
+    await expect(marca('2 de março')).toHaveCount(0); // trabalho: sem letra
+    await expect(marca('7 de março')).toHaveCount(0); // fim de semana: a coluna diz Sáb
+    const legenda = page.locator('.mes .legenda');
+    for (const [letra, nome] of [['F', 'Férias'], ['L', 'Licença'], ['TL', 'Trabalho na licença'], ['Fer', 'Feriado'], ['Fa', 'Falta']]) {
+      await expect(legenda.locator('li').filter({ hasText: nome }).first().locator('i')).toHaveText(letra);
+    }
+    // A letra fica dentro do dia e não tapa o número.
+    const caixa = await dia(page, '10 de março').boundingBox();
+    const m = await marca('10 de março').boundingBox();
+    const n = await dia(page, '10 de março').locator('.n').boundingBox();
+    expect(m.y + m.height).toBeLessThanOrEqual(caixa.y + caixa.height);
+    expect(n.y + n.height).toBeLessThanOrEqual(m.y + 1);
+  } else {
+    await expect(marca('10 de março')).toBeHidden();
+    await expect(dia(page, '10 de março').locator('.rotulo')).toHaveText('Férias');
+  }
+  // Os nomes para leitores de ecrã ficam iguais.
+  await expect(dia(page, '10 de março')).toHaveAttribute('aria-label', '10 de março, Férias');
+});
+
+test('o dia com foco não se confunde com hoje', async ({ page }) => {
+  await abrir(page);
+  const hoje = dia(page, '27 de novembro');
+  const outro = dia(page, '18 de novembro');
+  await outro.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(outro).toBeFocused();
+  const estilo = (l) => l.evaluate((e) => ({ outline: getComputedStyle(e).outlineStyle, sombra: getComputedStyle(e).boxShadow }));
+  const f = await estilo(outro);
+  const h = await estilo(hoje);
+  expect(f.outline).toBe('solid');
+  expect(h.outline).toBe('none');
+  expect(f.sombra).toContain('6px'); // halo por fora
+  expect(h.sombra).toMatch(/0px 0px 0px 2px inset/);
+});
+
+test('mês com muitas notas: mostra as 8 mais recentes, texto cortado e "Ver as N notas"', async ({ page }) => {
+  await abrir(page);
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    const ops = [];
+    for (let i = 1; i <= 12; i++) {
+      const id = crypto.randomUUID();
+      ops.push({ tabela: 'notas', tipo: 'insert', linha: { id } });
+      ops.push({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: crypto.randomUUID(), nota_id: id, data: `2026-11-${String(i).padStart(2, '0')}`, tipo: 'outro', hora_entrada: null, hora_saida: null, pessoa: null, texto: `Nota ${i}\nlinha 2\nlinha 3\nlinha 4\n${'palavra '.repeat(200)}`, arquivada: false, anexos_ocultos: [] } });
+    }
+    await estado.sync.aplicarVarias(ops);
+  });
+  const notas = page.locator('.notas-mes .nota');
+  await expect(notas).toHaveCount(8);
+  const total = await page.evaluate(async () => (await import('/src/ui/util.js')).lerNotas({ mes: '2026-11' }).then((l) => l.length));
+  // Cada cartão fica curto: no máximo 3 linhas de texto.
+  const alturaTexto = await notas.first().locator('.nota-texto').evaluate((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight || '20'));
+  expect(alturaTexto).toBeLessThanOrEqual(3.2);
+  const ver = page.getByRole('button', { name: `Ver as ${total} notas de novembro` });
+  await expect(ver).toBeVisible();
+  await ver.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Notas' })).toBeVisible();
+  await expect(page.getByLabel('Mês', { exact: true })).toHaveValue('2026-11');
+  await expect(page.locator('.notas-ecra .contagem')).toHaveText(`${total} notas`);
+});
+
+test('recibo: valor acima de 1 000 000,00 € é recusado com uma mensagem clara', async ({ page }) => {
+  await abrir(page);
+  await page.getByRole('button', { name: 'Registar recibo' }).click();
+  const folha = page.getByRole('dialog', { name: 'Recibo de novembro de 2026' });
+  await folha.getByLabel('Dias pagos').fill('21');
+  await folha.getByLabel('Valor (opcional)').fill('999 999 999,99');
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(folha.getByRole('alert')).toHaveText(/^Escreva um valor até 1\s000\s000,00\s€\.$/);
+  await expect(folha.getByLabel('Valor (opcional)')).toBeFocused();
+  expect(await page.evaluate(async () => (await import('/src/app.js')).estado.sync.pendentes())).toBe(0);
+  // Sair sem guardar pergunta (há alterações); descartar fecha.
+  await page.keyboard.press('Escape');
+  await folha.getByRole('button', { name: 'Descartar' }).click();
+  await expect(folha).toHaveCount(0);
+});
+
+test('computador: com o painel do dia aberto, um clique noutro dia abre esse dia', async ({ page }, info) => {
+  test.skip(ehIphone(info), 'no telemóvel a folha tapa a grelha');
+  await abrir(page);
+  await dia(page, '24 de novembro').click();
+  await expect(page.getByRole('dialog', { name: 'Terça, 24 de novembro' })).toBeVisible();
+  const caixa = await dia(page, '12 de novembro').boundingBox();
+  await page.mouse.click(caixa.x + caixa.width / 2, caixa.y + caixa.height / 2);
+  await expect(page.getByRole('dialog', { name: 'Quinta, 12 de novembro' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+});
+
+test('"Saltar para o conteúdo" leva o foco ao título', async ({ page }) => {
+  await abrir(page);
+  await page.keyboard.press('Tab');
+  const saltar = page.getByRole('link', { name: 'Saltar para o conteúdo' });
+  await expect(saltar).toBeFocused();
+  await expect(saltar).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeFocused();
+});
+
+test('a 320 px a grelha fica dentro da margem de 16 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await abrir(page);
+  const direita = await page.locator('.grelha .dia').evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().right)));
+  expect(direita).toBeLessThanOrEqual(304.5);
+  expect((await dia(page, '2 de novembro').boundingBox()).height).toBeGreaterThanOrEqual(44);
 });

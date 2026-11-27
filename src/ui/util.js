@@ -8,16 +8,17 @@ import { abrirNota } from './nota.js';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // Aparência e nome de cada tipo efetivo. O feriado diz o nome do feriado.
+// letra: marca curta da DESIGN.md, por baixo do número na grelha do telemóvel (o tipo nunca vai só pela cor).
 export function aparencia(e) {
-  if (e.tipo === 'trabalho' && e.naLicenca) return { classe: 'tl', nome: 'Trabalho na licença', rotulo: 'Trabalho na licença' };
+  if (e.tipo === 'trabalho' && e.naLicenca) return { classe: 'tl', nome: 'Trabalho na licença', rotulo: 'Trabalho na licença', letra: 'TL' };
   switch (e.tipo) {
-    case 'trabalho': return { classe: 'trabalho', nome: 'Trabalho', rotulo: '' };
-    case 'ferias': return { classe: 'fer', nome: 'Férias', rotulo: 'Férias' };
-    case 'licenca': return { classe: 'lic', nome: 'Licença', rotulo: 'Licença' };
-    case 'feriado': return { classe: 'hol', nome: e.feriado ? `Feriado, ${e.feriado}` : 'Feriado', rotulo: e.feriado ?? 'Feriado' };
-    case 'falta': return { classe: 'fa', nome: 'Falta', rotulo: 'Falta' };
-    case 'fim_de_semana': return { classe: 'we', nome: 'Fim de semana', rotulo: '' };
-    default: return { classe: 'fora', nome: 'Antes do início', rotulo: '' };
+    case 'trabalho': return { classe: 'trabalho', nome: 'Trabalho', rotulo: '', letra: '' };
+    case 'ferias': return { classe: 'fer', nome: 'Férias', rotulo: 'Férias', letra: 'F' };
+    case 'licenca': return { classe: 'lic', nome: 'Licença', rotulo: 'Licença', letra: 'L' };
+    case 'feriado': return { classe: 'hol', nome: e.feriado ? `Feriado, ${e.feriado}` : 'Feriado', rotulo: e.feriado ?? 'Feriado', letra: 'Fer' };
+    case 'falta': return { classe: 'fa', nome: 'Falta', rotulo: 'Falta', letra: 'Fa' };
+    case 'fim_de_semana': return { classe: 'we', nome: 'Fim de semana', rotulo: '', letra: '' };
+    default: return { classe: 'fora', nome: 'Antes do início', rotulo: '', letra: '' };
   }
 }
 
@@ -60,15 +61,16 @@ export function cartaoNota(n, { detalhe = false } = {}) {
   b.className = 'nota';
   const [, m, d] = n.data.split('-').map(Number);
   const horas = [n.hora_entrada && `Entrada ${n.hora_entrada.slice(0, 5)}`, n.hora_saida && `Saída ${n.hora_saida.slice(0, 5)}`].filter(Boolean);
-  const meta = [n.pessoa, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`), n.porEnviar && 'por enviar'].filter(Boolean);
+  // O nome vai isolado (<bdi>): um nome em árabe ou hebraico não troca a ordem do resto da linha.
+  const meta = [n.pessoa && `<bdi>${esc(n.pessoa)}</bdi>`, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`), n.porEnviar && 'por enviar'].filter(Boolean);
   const registo = detalhe
     ? [n.arquivada && 'arquivada', `criada a ${dataHora(n.criada_em)}`, n.versoes > 1 && `${n.versoes} versões`].filter(Boolean)
     : [];
   b.innerHTML = `<span class="nota-quando"><b>${d}</b>${nomeMes(m).slice(0, 3)}</span>
     <span class="nota-corpo">
       <span class="nota-tipo">${esc([TIPOS_NOTA[n.tipo] ?? n.tipo, ...horas].join(' · '))}</span>
-      ${n.texto ? `<span class="nota-texto">${esc(n.texto)}</span>` : ''}
-      ${meta.length ? `<span class="nota-meta">${esc(meta.join(' · '))}</span>` : ''}
+      ${n.texto ? `<span class="nota-texto" dir="auto">${esc(n.texto)}</span>` : ''}
+      ${meta.length ? `<span class="nota-meta">${meta.join(' · ')}</span>` : ''}
       ${registo.length ? `<span class="nota-meta nota-registo">${esc(registo.join(' · '))}</span>` : ''}
     </span>`;
   if (n.arquivada) b.classList.add('arquivada');

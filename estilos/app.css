@@ -90,6 +90,16 @@ button, .separadores a, .lateral a, summary {
 .sync summary { color: var(--erro); font-weight: 600; cursor: pointer; list-style-position: inside; }
 .sync details p { margin-top: 6px; overflow-wrap: anywhere; color: var(--ink); }
 .sync details .tecnico { font-size: 12px; color: var(--ink-2); }
+.sync-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sync-acoes .botao-sec { margin-top: 0; font-size: 14px; }
+
+/* "Saltar para o conteúdo": só aparece com o foco do teclado. */
+.saltar {
+  position: fixed; z-index: 60; top: calc(env(safe-area-inset-top, 0px) + 8px); left: 8px; padding: 10px 14px; border-radius: 12px;
+  background: var(--card); color: var(--accent); font-weight: 600; text-decoration: none; box-shadow: var(--sombra);
+  transform: translateY(-200%);
+}
+.saltar:focus { transform: none; }
 
 /* Modo de demonstração no telemóvel (no computador está na barra lateral). */
 .etiqueta-demo {
@@ -241,6 +251,10 @@ button, .separadores a, .lateral a, summary {
   flex: none; width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; color: var(--ink-2);
 }
 .folha-fechar svg { width: 30px; height: 30px; }
+.folha-descartar { flex: none; margin: 0 20px 10px; padding: 12px; border-radius: 14px; background: var(--card-2); }
+.folha-descartar p { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+.folha-descartar-botoes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.folha-descartar .botao-sec { margin-top: 0; width: 100%; padding: 0 10px; }
 .folha-corpo { overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 20px; }
 
 @media (min-width: 900px) {

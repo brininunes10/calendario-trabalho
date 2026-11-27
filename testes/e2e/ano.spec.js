@@ -71,7 +71,7 @@ test('tabela mês a mês com valores do calendário de demonstração', async ({
   const total = page.locator('.ano-tabela tfoot tr');
   await expect(total.locator('th')).toHaveText('Total');
   await expect(total.locator('td')).toHaveText(['195', '210', '22', '+4 dias · pago a mais', '1170,00 €']);
-  await expect(page.locator('.ano-nota')).toHaveText('Pagos e diferença: só meses com recibo.');
+  await expect(page.locator('.ano-nota')).toHaveText('"Pagos" e "Diferença" só contam os meses com recibo.');
   // A diferença não usa cor de alarme: mesma cor do texto normal.
   const c1 = await marco.nth(3).evaluate((e) => getComputedStyle(e).color);
   const c2 = await marco.nth(0).evaluate((e) => getComputedStyle(e).color);
@@ -147,4 +147,15 @@ test('ano futuro sem definições: Ano, Mês e Definições mostram as mesmas tr
   // Nada foi gravado para 2027.
   const anos = await page.evaluate(async () => (await import('/src/app.js')).estado.local.ler('anos'));
   expect(anos.some((a) => a.ano === 2027)).toBe(false);
+});
+
+test('setas na tabela deslocam a tabela, não mudam de ano', async ({ page }) => {
+  await abrirAno(page);
+  await page.locator('.ano-rolar').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2026');
+  // Fora da tabela, as setas continuam a mudar de ano.
+  await page.getByRole('heading', { level: 1 }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2027');
 });

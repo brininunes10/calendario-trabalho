@@ -15,6 +15,7 @@ const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 let focarDia = null; // número do dia a focar no próximo desenho da grelha (teclas ← →)
 const dias = (n) => (Math.abs(n) === 1 ? `${n} dia` : `${n} dias`);
+const LIMITE_NOTAS = 8; // no Mês, as mais recentes; as outras no ecrã Notas
 
 export function mostrarMes(el, { ano, mes }) {
   const chave = `${ano}-${String(mes).padStart(2, '0')}`;
@@ -30,8 +31,8 @@ export function mostrarMes(el, { ano, mes }) {
       <div class="semana" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<span>${nomeDia(i)}</span>`).join('')}</div>
       <div class="grelha" data-mes="${chave}" data-pronta="não" aria-label="Dias de ${nomeMes(mes)}" role="group"></div>
       <ul class="legenda" aria-label="Legenda">
-        <li><i class="trabalho"></i>Trabalho</li><li><i class="fer"></i>Férias</li><li><i class="lic"></i>Licença</li>
-        <li><i class="tl"></i>Trabalho na licença</li><li><i class="hol"></i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa"></i>Falta</li>
+        <li><i class="trabalho"></i>Trabalho</li><li><i class="fer">F</i>Férias</li><li><i class="lic">L</i>Licença</li>
+        <li><i class="tl">TL</i>Trabalho na licença</li><li><i class="hol">Fer</i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa">Fa</i>Falta</li>
       </ul>
     </div>
     <div class="mes-lado">
@@ -78,7 +79,7 @@ export function mostrarMes(el, { ano, mes }) {
     desenharGrelha(raiz.querySelector('.grelha'), ano, mes, ctx, notas, hoje);
     desenharResumo(raiz.querySelector('.resumo'), ano, mes, ctx, hoje);
     // Na lista do mês, por ordem do calendário.
-    desenharNotas(raiz.querySelector('.notas-mes'), [...notas].reverse());
+    desenharNotas(raiz.querySelector('.notas-mes'), notas, chave, mes);
     desenharAno(raiz.querySelector('.resumo-ano'), ano, ctx, hoje);
   }
   desenhar();
@@ -100,6 +101,7 @@ function desenharGrelha(grelha, ano, mes, ctx, notas, hoje) {
     html += `<button type="button" class="${classes.join(' ')}" data-data="${data}" aria-label="${esc(rotulo)}"${data === hoje ? ' aria-current="date"' : ''}>`
       + `<span class="n" aria-hidden="true">${Number(data.slice(8))}</span>`
       + (a.rotulo ? `<span class="rotulo" aria-hidden="true">${esc(a.rotulo)}</span>` : '')
+      + (a.letra ? `<span class="marca" aria-hidden="true">${a.letra}</span>` : '')
       + (nota ? '<span class="ponto" aria-hidden="true"></span>' : '')
       + '</button>';
   }
@@ -117,9 +119,9 @@ export function fraseRecibo(c, mes, valorDiario) {
   const n = Math.abs(c.diferencaDias);
   const dosDias = euros(n * valorDiario);
   if (c.estado === 'sem_recibo') {
-    const fim = c.diferencaDias > 0 ? `mais ${n} do que trabalhou` : c.diferencaDias < 0 ? `menos ${n} do que trabalhou` : 'o mesmo que trabalhou';
-    return `Recibo de ${nomeMes(mes)} por registar. Pelo calendário, a empresa deverá pagar `
-      + `<strong>${dias(c.diasEsperados)} (${euros(c.esperadoCent)})</strong>: ${fim}.`;
+    const fim = c.diferencaDias > 0 ? `mais ${dias(n)} do que os trabalhados` : c.diferencaDias < 0 ? `menos ${dias(n)} do que os trabalhados` : 'tantos como os dias trabalhados';
+    return `O recibo de ${nomeMes(mes)} ainda não foi registado. Pelo calendário, a empresa deve pagar `
+      + `<strong>${dias(c.diasEsperados)} (${euros(c.esperadoCent)})</strong>, ${fim}.`;
   }
   let frase;
   if (c.estado === 'pago_a_mais') frase = `Pago a mais: <strong>${dias(n)} (${dosDias})</strong>. Pode vir a ser descontado.`;
@@ -156,9 +158,18 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
   if (tinhaFoco) botao.focus({ preventScroll: true });
 }
 
-function desenharNotas(caixa, notas) {
-  caixa.replaceChildren(...(notas.length ? notas.map(cartaoNota) : []));
+// notas: da mais recente para a mais antiga. Mostra as mais recentes, por ordem do calendário.
+function desenharNotas(caixa, notas, chave, mes) {
+  caixa.replaceChildren(...notas.slice(0, LIMITE_NOTAS).reverse().map(cartaoNota));
   if (!notas.length) caixa.innerHTML = '<p class="vazio-texto">Sem notas neste mês.</p>';
+  if (notas.length > LIMITE_NOTAS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'botao-sec ver-todas';
+    b.textContent = `Ver as ${notas.length} notas de ${nomeMes(mes)}`;
+    b.addEventListener('click', () => irPara('notas', { mes: chave }, { focar: true }));
+    caixa.append(b);
+  }
 }
 
 function desenharAno(caixa, ano, ctx, hoje) {
@@ -177,6 +188,7 @@ document.addEventListener('keydown', (e) => {
   if (estado.secao !== 'mes' || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
   if (document.querySelector('.folha') || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+  if (e.target.closest?.('[role="region"]')) return; // uma região que desliza usa as setas
   const b = document.querySelector(`.mes [data-passo="${e.key === 'ArrowLeft' ? -1 : 1}"]`);
   if (!b) return;
   e.preventDefault();

@@ -42,7 +42,8 @@ Notas sobre os valores:
 - Falta: `repeating-linear-gradient(135deg, rgba(63,70,84,.10) 0 4px, transparent 4px 8px)` sobre `#ECEEF2`. A risca só reduz o contraste da base (8,16:1) de forma ligeira; fica acima de 7:1.
 - Trabalho na licença: `repeating-linear-gradient(135deg, #FBE5E2 0 4px, #FFFFFF 4px 8px)`, texto `--ink`.
 - Dias futuros: `opacity .62` **só em dias úteis simples** (cartão branco, 5,19:1 com a opacidade). Dias com tipo (férias, licença, feriado, fim de semana) nunca levam opacidade: caíam abaixo de 3:1.
-- Hoje: contorno de 2 px em `--accent` (por dentro) e número em `--accent`.
+- Hoje: contorno de 2 px em `--accent` (por dentro, `box-shadow: inset`) e número em `--accent`.
+- Foco do teclado num dia: anel de 2 px em `--accent` por fora (`outline-offset: 2px`) com halo de 6 px a 25%. Nunca por dentro, para não se confundir com hoje.
 
 ## 3. Tokens (modo escuro, automático por `prefers-color-scheme`)
 
@@ -141,10 +142,14 @@ Modo escuro
 
 ## 9. Componentes
 
-- **Dia do mês**: cartão com número (16 px, peso 600) e, no computador, rótulo do tipo (11–12 px, peso 600). No telemóvel o rótulo vai na folha do dia; o tipo continua a ser percetível pela cor mais a letra na legenda. Ponto azul de 7 px no canto = tem nota.
+- **Dia do mês**: cartão com número (16 px, peso 600) e, no computador, rótulo do tipo (11–12 px, peso 600). No telemóvel o rótulo vai na folha do dia e, por baixo do número, a letra do tipo (F, L, TL, Fer, Fa; 11 px, peso 600, na cor do texto do tipo, a 4 px do fundo do cartão). Trabalho e fim de semana não levam letra (a coluna diz Sáb/Dom). Assim o tipo nunca depende só da cor (WCAG 1.4.1). Ponto azul de 7 px no canto = tem nota.
+- Ecrãs com menos de 360 px: intervalo de 3 px e os dias deixam de ser quadrados (44 px de altura, a largura que couber), para a grelha não passar da margem.
 - **Resumo do mês**: painel de vidro com três números (trabalhados, dias úteis, pagos no recibo), subsídio em euros e caixa de diferença em `--card-2`.
 - **Navegação**: telemóvel, barra de 4 separadores em vidro (Mês, Ano, Notas, Definições; ativo em `--accent` sobre branco 85%) fixa em baixo, com safe area; computador (≥ 900 px), barra lateral de 232 px à esquerda e painel de detalhe de 340 px à direita.
-- **Legenda**: quadradinho de 12 px com o nome de cada tipo.
+- **Legenda**: no telemóvel, etiqueta de 22 × 18 px (raio 5 px) na cor do tipo com a mesma letra dos dias, seguida do nome ("F Férias"); no computador, quadradinho de 12 px com o nome. Contorno `--line` (também no escuro).
+- **Notas do mês**: no máximo 8 cartões (os mais recentes, por ordem do calendário) e, se houver mais, o botão "Ver as N notas de …" que abre Notas com esse mês. O texto do cartão mostra até 3 linhas (com as quebras de linha); o texto completo está no editor.
+- **Folhas com formulário**: com alterações por guardar, Esc, tocar fora, arrastar ou o botão Fechar mostram "Descartar as alterações?" por baixo do título, com [Descartar] e [Continuar a editar] (o foco vai para Continuar).
+- **Avisos** (ano sem definições, férias transitadas): fundo `--card-2`, sem risca lateral.
 
 ## 10. iPhone e PWA
 
