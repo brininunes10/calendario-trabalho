@@ -1,10 +1,9 @@
 // Registar (ou alterar) o recibo de um mês: dias pagos, valor opcional e anexo opcional.
 
 import { estado } from '../app.js';
-import { caminhoAnexo } from '../dados/local.js';
 import { nomeMes, paraCent, euros, MAX_VALOR_CENT } from '../logica/formato.js';
 import { abrirFolha, retrato } from './folha.js';
-import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
+import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
 
 const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
@@ -70,7 +69,7 @@ export async function abrirRecibo(ano, mes) {
     const ocupado = (sim) => { botao.setAttribute('aria-busy', String(sim)); botao.disabled = sim; };
     ocupado(true);
     // Tudo o que pode falhar antes de gravar (a sessão, para o caminho do anexo) resolve-se primeiro.
-    let opAnexo = null;
+    let opDoAnexo = null;
     // Só fotografia (reduzida a JPEG) ou PDF, como nas notas.
     let blob = null;
     if (ficheiro) {
@@ -85,17 +84,8 @@ export async function abrirRecibo(ano, mes) {
     }
     try {
       if (blob) {
-        const id = crypto.randomUUID();
         const nome = nomeReduzido(ficheiro.name || 'recibo', ficheiro, blob);
-        opAnexo = {
-          tabela: 'anexos',
-          tipo: 'insert',
-          ficheiro: blob,
-          linha: {
-            id, nota_id: null, versao_id: null, recibo_ano: ano, recibo_mes: mes, licenca_id: null, pagamento_id: null,
-            caminho: caminhoAnexo(await estado.idPessoa(), id, nome), nome, tipo_mime: blob.type || tipoDe(ficheiro) || 'application/octet-stream', tamanho: blob.size,
-          },
-        };
+        opDoAnexo = opAnexo({ quem: await estado.idPessoa(), original: ficheiro, blob, nome, ligacao: { recibo_ano: ano, recibo_mes: mes } });
       }
     } catch (erro) {
       console.error(erro);
@@ -111,9 +101,9 @@ export async function abrirRecibo(ano, mes) {
       ocupado(false);
       return;
     }
-    if (opAnexo) {
+    if (opDoAnexo) {
       try {
-        await estado.sync.aplicar(opAnexo);
+        await estado.sync.aplicar(opDoAnexo);
       } catch (erro) {
         console.error(erro);
         alerta.textContent = 'O recibo ficou guardado, mas o anexo não. Junte-o outra vez.';

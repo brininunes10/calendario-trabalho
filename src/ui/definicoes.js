@@ -2,7 +2,6 @@
 // Pagamentos à parte, Importar Excel e Ligação e sessão.
 
 import { estado, garantirAno } from '../app.js';
-import { caminhoAnexo } from '../dados/local.js';
 import { configAno } from '../logica/dias.js';
 import { propostaAno } from '../logica/anos.js';
 import { diaDaSemana, intervalo, dataValida } from '../logica/datas.js';
@@ -10,7 +9,7 @@ import { euros, paraCent, dataLonga, diaEMes, MAX_VALOR_DIARIO_CENT, MAX_VALOR_C
 import { prepararImportacao, folhasValidas } from '../logica/importar-excel.js';
 import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
-import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
+import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
@@ -279,7 +278,7 @@ function campoDocumento(id, rotulo, existentes) {
       pronto = !f ? Promise.resolve(null) : reduzirImagem(f).then((blob) => {
         const nome = nomeReduzido(f.name || 'documento', f, blob);
         preparado.textContent = `${nome} · novo`;
-        return { blob, nome, tipo: blob.type || tipoDe(f) || 'application/octet-stream' };
+        return { blob, nome, original: f };
       }).catch((erro) => {
         preparado.textContent = '';
         input.value = '';
@@ -292,25 +291,12 @@ function campoDocumento(id, rotulo, existentes) {
   return { html, ligar };
 }
 
-async function opAnexo(doc, ligacao) {
-  const id = crypto.randomUUID();
-  return {
-    tabela: 'anexos',
-    tipo: 'insert',
-    ficheiro: doc.blob,
-    linha: {
-      id, nota_id: null, versao_id: null, recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null, ...ligacao,
-      caminho: caminhoAnexo(await estado.idPessoa(), id, doc.nome), nome: doc.nome, tipo_mime: doc.tipo, tamanho: doc.blob.size,
-    },
-  };
-}
-
 // Grava a linha e, se houver, o documento. O caminho do anexo precisa da sessão: resolve-se antes.
 // Devolve '' ou o texto do erro.
 async function gravarComDocumento(op, doc, ligacao) {
   let anexo = null;
   try {
-    if (doc) anexo = await opAnexo(doc, ligacao);
+    if (doc) anexo = opAnexo({ quem: await estado.idPessoa(), ...doc, ligacao });
   } catch (erro) {
     console.error(erro);
     return 'Não foi possível preparar o documento. Nada foi guardado.';

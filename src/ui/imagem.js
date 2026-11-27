@@ -1,6 +1,8 @@
 // Anexos: fotografias reduzidas no aparelho antes de guardar (lado maior 2000 px, JPEG 0,85);
 // PDFs passam intactos; outros tipos são recusados. Nada com mais de 10 MB fica guardado.
 
+import { caminhoAnexo } from '../dados/local.js';
+
 export const LIMITE = 10 * 1024 * 1024;
 export const LIMITE_ENTRADA = 50 * 1024 * 1024; // fotografias antes de reduzir
 export const LIMITE_PIXEIS = 40_000_000;
@@ -25,6 +27,23 @@ export function tipoDe(ficheiro) {
   if (t) return t === 'image/jpg' ? 'image/jpeg' : t;
   const ext = (ficheiro.name ?? '').toLowerCase().split('.').pop();
   return { heic: 'image/heic', heif: 'image/heif' }[ext] ?? '';
+}
+
+// Op da fila para um anexo novo (notas, recibo, licenças e pagamentos montam-na só aqui).
+// quem: user_id (caminho no Storage); original: o ficheiro escolhido; blob: o que fica guardado
+// (a fotografia reduzida ou o próprio ficheiro); ligacao: { nota_id, versao_id }, { recibo_ano,
+// recibo_mes }, { licenca_id } ou { pagamento_id }. O tipo vem do que fica guardado e, se faltar,
+// do original (um HEIC sem tipo reconhece-se pela extensão).
+export function opAnexo({ quem, original, blob, nome, ligacao = {}, id = crypto.randomUUID() }) {
+  return {
+    tabela: 'anexos',
+    tipo: 'insert',
+    ficheiro: blob,
+    linha: {
+      id, nota_id: null, versao_id: null, recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null, ...ligacao,
+      caminho: caminhoAnexo(quem, id, nome), nome, tipo_mime: blob.type || tipoDe(original ?? blob) || 'application/octet-stream', tamanho: blob.size,
+    },
+  };
 }
 
 // Largura e altura lidas do cabeçalho (sem desenhar a imagem). null se o browser não souber ler.

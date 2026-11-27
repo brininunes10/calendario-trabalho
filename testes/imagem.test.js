@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { reduzirImagem, medidas, nomeReduzido, tipoDe, LIMITE, LIMITE_ENTRADA, ACCEPT } from '../src/ui/imagem.js';
+import { reduzirImagem, medidas, nomeReduzido, tipoDe, opAnexo, LIMITE, LIMITE_ENTRADA, ACCEPT } from '../src/ui/imagem.js';
 
 // Descodificador e tela simulados: guardam o que lhes pedem.
 function simulacao(largura, altura, { falha = false } = {}) {
@@ -114,4 +114,28 @@ test('nomeReduzido troca a extensão para .jpg só quando o ficheiro mudou', () 
   expect(nomeReduzido('IMG_0001', png, jpeg)).toBe('IMG_0001.jpg');
   expect(nomeReduzido('atestado.pdf', png, png)).toBe('atestado.pdf');
   expect(nomeReduzido('', png, jpeg)).toBe('fotografia.jpg');
+});
+
+test('opAnexo: HEIC sem tipo (fica a original) guarda-se como image/heic, não octet-stream', () => {
+  const heic = new File(['x'], 'Foto.HEIC', { type: '' });
+  const op = opAnexo({ quem: 'u', id: 'a1', original: heic, blob: heic, nome: 'Foto.HEIC', ligacao: { nota_id: 'n', versao_id: 'v' } });
+  expect(op).toEqual({
+    tabela: 'anexos',
+    tipo: 'insert',
+    ficheiro: heic,
+    linha: {
+      id: 'a1', nota_id: 'n', versao_id: 'v', recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null,
+      caminho: 'u/a1.heic', nome: 'Foto.HEIC', tipo_mime: 'image/heic', tamanho: 1,
+    },
+  });
+});
+
+test('opAnexo: tipo do ficheiro guardado primeiro; sem nenhum, octet-stream; id novo por omissão', () => {
+  const jpeg = new Blob(['xy'], { type: 'image/jpeg' });
+  const op = opAnexo({ quem: 'u', original: new File(['x'], 'a.heic'), blob: jpeg, nome: 'a.jpg', ligacao: { recibo_ano: 2026, recibo_mes: 3 } });
+  expect(op.linha).toMatchObject({ recibo_ano: 2026, recibo_mes: 3, nota_id: null, tipo_mime: 'image/jpeg', tamanho: 2 });
+  expect(op.linha.id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(op.linha.caminho).toBe(`u/${op.linha.id}.jpg`);
+  const nada = new Blob(['x']);
+  expect(opAnexo({ quem: 'u', original: nada, blob: nada, nome: 'x' }).linha.tipo_mime).toBe('application/octet-stream');
 });

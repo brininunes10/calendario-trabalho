@@ -3,13 +3,12 @@
 // Os anexos novos ficam ligados ao id da versão em que foram juntos.
 
 import { estado } from '../app.js';
-import { caminhoAnexo } from '../dados/local.js';
 import { TIPOS_NOTA, historico, pessoasUsadas } from '../logica/notas.js';
 import { dataLonga, diaEMes } from '../logica/formato.js';
 import { dataValida } from '../logica/datas.js';
 import { abrirFolha } from './folha.js';
 import { esc, dataHora } from './util.js';
-import { reduzirImagem, nomeReduzido, ACCEPT, TIPOS_ACEITES, TIPOS_IMAGEM } from './imagem.js';
+import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT, TIPOS_ACEITES, TIPOS_IMAGEM } from './imagem.js';
 
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
 const CINCO_MIN = 5 * 60 * 1000;
@@ -163,7 +162,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
   const doNota = anexos.filter((a) => a.nota_id === notaId).sort((x, y) => (Date.parse(quandoAnexo(x)) || 0) - (Date.parse(quandoAnexo(y)) || 0));
   const ocultosAntes = new Set(base.anexos_ocultos);
   const ocultos = new Set(ocultosAntes);
-  const novos = []; // { chave, nome, blob, pronto }
+  const novos = []; // { chave, nome, original, blob, pronto }
   let preparos = [];
   let notaGravada = existe;
   const k = ++n;
@@ -266,7 +265,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
   ficheiroInput.addEventListener('change', () => {
     const erros = [];
     for (const f of ficheiroInput.files) {
-      const x = { chave: ++n, nome: f.name || 'anexo', blob: null, pronto: false };
+      const x = { chave: ++n, nome: f.name || 'anexo', original: f, blob: null, pronto: false };
       novos.push(x);
       preparos.push(reduzirImagem(f).then((blob) => {
         x.blob = blob;
@@ -338,16 +337,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
       if (!notaGravada) ops.push({ tabela: 'notas', tipo: 'insert', linha: { id: notaId } });
       ops.push({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: versaoId, nota_id: notaId, ...valores } });
       for (const x of prontos) {
-        const aid = crypto.randomUUID();
-        ops.push({
-          tabela: 'anexos',
-          tipo: 'insert',
-          ficheiro: x.blob,
-          linha: {
-            id: aid, nota_id: notaId, versao_id: versaoId, recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null,
-            caminho: caminhoAnexo(quem, aid, x.nome), nome: x.nome, tipo_mime: x.blob.type || 'application/octet-stream', tamanho: x.blob.size,
-          },
-        });
+        ops.push(opAnexo({ quem, original: x.original, blob: x.blob, nome: x.nome, ligacao: { nota_id: notaId, versao_id: versaoId } }));
       }
       try {
         await estado.sync.aplicarVarias(ops);
