@@ -1,8 +1,8 @@
 // Apoio aos testes de ponta a ponta: nada sai para a rede.
-// O cliente do Supabase (CDN) é substituído por um falso que aceita o código 123456.
+// O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { otp: [], verificar: [] });
+const chamadas = (globalThis.__supabaseFalso = { entrar: [] });
 const CHAVE = 'ponto-sessao';
 function consulta() {
   const q = {
@@ -23,13 +23,12 @@ export function createClient() {
         const s = localStorage.getItem(CHAVE);
         return { data: { session: s ? JSON.parse(s) : null }, error: null };
       },
-      async signInWithOtp(args) {
-        chamadas.otp.push(args);
-        return { data: {}, error: null };
-      },
-      async verifyOtp(args) {
-        chamadas.verificar.push(args);
-        if (args.token !== '123456') return { data: {}, error: { message: 'Token has expired or is invalid' } };
+      // 'certa' entra; 'sem-rede' simula falha de rede; 'muitas' simula limite de pedidos.
+      async signInWithPassword(args) {
+        chamadas.entrar.push(args);
+        if (args.password === 'sem-rede') return { data: {}, error: { message: 'Failed to fetch' } };
+        if (args.password === 'muitas') return { data: {}, error: { message: 'Request rate limit reached', status: 429 } };
+        if (args.password !== 'certa') return { data: {}, error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 } };
         const session = { access_token: 'falso', user: { id: 'u', email: args.email } };
         localStorage.setItem(CHAVE, JSON.stringify(session));
         return { data: { session }, error: null };

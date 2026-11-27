@@ -30,25 +30,18 @@ O que este passo cria:
 - notas, versões de notas e anexos só podem ser acrescentados, nunca alterados nem apagados;
 - uma pasta privada de ficheiros chamada `anexos`.
 
-## 3. Entrar com um código de 6 dígitos
+## 3. Criar a conta de entrada
 
-O Ponto entra com um código enviado por email, e não com uma ligação. No iPhone, a app instalada não partilha a sessão com o Safari, por isso uma ligação não funcionaria.
+O Ponto entra com email e palavra-passe. A app não tem registo: a conta cria-se uma só vez, no painel do Supabase.
 
 1. No menu da esquerda, abra **Authentication** e depois **Sign In / Providers**.
-2. Confirme que **Email** está ativo.
-3. Em **Email OTP Length** (comprimento do código), escolha `6`.
-4. Abra **Authentication** → **Emails** (ou **Email Templates**) → **Magic Link**.
-5. Substitua o texto do email por um que mostre o código, por exemplo:
-
-   ```html
-   <h2>Código de entrada no Ponto</h2>
-   <p>O seu código é: <strong>{{ .Token }}</strong></p>
-   <p>Se não pediu este código, ignore este email.</p>
-   ```
-
-   O importante é ter `{{ .Token }}` e não ter `{{ .ConfirmationURL }}`.
-6. Faça o mesmo no modelo **Confirm signup**, para o primeiro email também trazer o código.
-7. Guarde.
+2. Confirme que **Email** está ativo (deixe-o ativo).
+3. Abra **Authentication** → **Users**.
+4. Carregue em **Add user** e depois em **Create new user**.
+5. Escreva o seu email e uma palavra-passe forte.
+6. Marque **Auto Confirm User** (assim não é preciso confirmar por email).
+7. Carregue em **Create user**.
+8. Guarde a palavra-passe num gestor de palavras-passe (por exemplo, o das Palavras-passe do iPhone).
 
 ## 4. Copiar o endereço e a chave pública
 
@@ -58,24 +51,23 @@ O Ponto entra com um código enviado por email, e não com uma ligação. No iPh
 
 A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A chave `service_role` (ou **Secret key**, `sb_secret_…`) é secreta: nunca a copie para a app nem para o repositório.
 
-## 5. Criar a sua conta
+## 5. Entrar na app
 
 1. Abra o Ponto no navegador ou no iPhone. Se a app ainda não estiver publicada, faça primeiro o passo 8 e volte aqui.
 2. No ecrã **Ligar ao Supabase**, cole o endereço e a chave do passo anterior.
-3. Escreva o seu email e carregue em **Enviar código**.
-4. Escreva o código de 6 dígitos que chegou por email.
+3. Escreva o email e a palavra-passe criados no passo 3 e carregue em **Entrar**.
+4. Se o iPhone perguntar, aceite guardar a palavra-passe.
 
-A partir daqui, a conta existe e os dados ficam guardados no seu projeto.
+Para mudar a palavra-passe, volte a **Authentication** → **Users**, abra a conta e defina uma nova. A app não tem ecrã para isso.
 
 ## 6. Fechar a porta a contas novas
 
-Depois de criar a sua conta, ninguém mais precisa de se registar.
+Como a conta já existe, ninguém mais precisa de se registar.
 
 1. Abra **Authentication** → **Sign In / Providers** (ou **Settings**).
 2. Desligue **Allow new users to sign up**.
 3. Guarde.
-
-Pode continuar a entrar com a sua conta como antes.
+4. Deixe o fornecedor **Email** ativo: sem ele a sua conta deixa de entrar.
 
 ## 7. Segredos no GitHub (pedido automático)
 
@@ -95,6 +87,6 @@ Um projeto gratuito do Supabase entra em pausa se ficar uma semana sem uso. Para
 
 ## Se algo correr mal
 
-- **Não chega o código:** veja a pasta de spam. O Supabase gratuito envia poucos emails por hora; espere alguns minutos e tente outra vez.
-- **Chega uma ligação em vez de um código:** volte ao passo 3 e confirme que o modelo do email tem `{{ .Token }}`.
-- **"Signups not allowed":** os registos já estão desligados (passo 6). Volte a ligá-los só enquanto cria a conta.
+- **"Email ou palavra-passe errados":** confirme o email e a palavra-passe criados no passo 3. Se não se lembra da palavra-passe, defina outra em **Authentication** → **Users**.
+- **"Email not confirmed":** a conta foi criada sem **Auto Confirm User**. Em **Authentication** → **Users**, abra a conta e confirme-a, ou crie-a de novo com essa opção marcada.
+- **"Signups not allowed":** os registos estão desligados (passo 6) e a app não regista contas. Crie a conta no painel (passo 3).

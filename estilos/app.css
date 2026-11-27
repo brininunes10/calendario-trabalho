@@ -178,7 +178,12 @@ button, .separadores a, .lateral a, summary {
   outline: none;
 }
 .campo input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-.campo input.codigo { font-size: 24px; letter-spacing: .35em; font-weight: 600; text-align: center; padding-left: calc(14px + .35em); }
+.campo-senha { position: relative; display: grid; }
+.campo-senha input { padding-right: 96px; }
+.campo-senha .olho {
+  position: absolute; top: 0; right: 0; min-width: 44px; min-height: 48px; padding: 0 14px;
+  color: var(--accent); font-size: 15px; font-weight: 500; background: none;
+}
 
 .botao {
   display: flex; align-items: center; justify-content: center; gap: 8px;

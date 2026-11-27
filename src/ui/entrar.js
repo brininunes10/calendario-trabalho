@@ -1,4 +1,4 @@
-// Ecrãs de entrada: "Ligar ao Supabase" (endereço e chave) e "Entrar" (código de 6 dígitos por email).
+// Ecrãs de entrada: "Ligar ao Supabase" (endereço e chave) e "Entrar" (email e palavra-passe).
 
 const SIMBOLO = '<img class="simbolo" src="icones/icone.svg" alt="" width="52" height="52">';
 
@@ -60,145 +60,82 @@ export function mostrarLigar(raiz, { erro = '' } = {}) {
   });
 }
 
-function mensagemEnvio(error) {
+function mensagemEntrada(error) {
   const m = String(error?.message ?? '');
-  if (/security purposes|rate limit|too many/i.test(m)) return 'Já foi pedido um código há pouco. Espere um minuto e tente outra vez.';
-  if (/signups? not allowed|not allowed for otp/i.test(m)) return 'Este email não tem acesso.';
-  if (/email/i.test(m) && /invalid/i.test(m)) return 'Este email não parece válido.';
-  return 'Não foi possível enviar o código. Confirme a ligação à internet e tente outra vez.';
-}
-
-function mensagemCodigo(error) {
-  const m = String(error?.message ?? '');
-  if (/fetch|network|load failed/i.test(m)) return 'Sem ligação à internet. Tente outra vez quando houver rede.';
-  return 'Código errado ou expirado. Confirme os 6 dígitos ou peça outro código.';
-}
-
-const ESPERA_REENVIO = 60; // segundos
-
-function esperarParaReenviar(botao) {
-  let falta = ESPERA_REENVIO;
-  const mostrar = () => { botao.textContent = falta > 0 ? `Enviar outra vez (${falta} s)` : 'Enviar outra vez'; };
-  botao.disabled = true;
-  mostrar();
-  clearInterval(botao._espera);
-  botao._espera = setInterval(() => {
-    falta -= 1;
-    if (!botao.isConnected) { clearInterval(botao._espera); return; }
-    mostrar();
-    if (falta <= 0) { clearInterval(botao._espera); botao.disabled = false; }
-  }, 1000);
+  if (/fetch|network|load failed|timeout/i.test(m)) return 'Sem ligação. Tente outra vez quando tiver rede.';
+  if (/invalid login|invalid credentials|invalid_credentials|email not confirmed/i.test(m) || error?.code === 'invalid_credentials') {
+    return 'Email ou palavra-passe errados.';
+  }
+  if (/rate limit|too many|security purposes/i.test(error?.message ?? '') || error?.status === 429) {
+    return 'Foram feitas demasiadas tentativas. Espere um minuto e tente outra vez.';
+  }
+  return m ? `Não foi possível entrar. Tente outra vez. (Detalhe técnico: ${m})` : 'Não foi possível entrar. Tente outra vez.';
 }
 
 // auth: cliente.auth do supabase-js. Resolve quando há sessão; rejeita com 'mudar-ligacao'.
 export function mostrarEntrar(raiz, auth) {
   return new Promise((resolver, rejeitar) => {
-    pedirEmail('');
-
-    function pedirEmail(anterior) {
-      const el = caixa(raiz, `
-        <h1>Entrar</h1>
-        <p class="explica">Enviamos um código de 6 dígitos para o seu email.</p>
-        <form novalidate>
-          <p class="alerta" role="alert"></p>
-          <div class="campo">
-            <label for="entrar-email">Email</label>
-            <input id="entrar-email" name="email" type="email" inputmode="email" autocomplete="email"
-              autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send" required>
+    const el = caixa(raiz, `
+      <h1>Entrar</h1>
+      <p class="explica">Use o email e a palavra-passe da sua conta.</p>
+      <form novalidate>
+        <p class="alerta" role="alert"></p>
+        <div class="campo">
+          <label for="entrar-email">Email</label>
+          <input id="entrar-email" name="email" type="email" inputmode="email" autocomplete="username"
+            autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next" required>
+        </div>
+        <div class="campo">
+          <label for="entrar-senha">Palavra-passe</label>
+          <div class="campo-senha">
+            <input id="entrar-senha" name="password" type="password" autocomplete="current-password"
+              autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+            <button class="olho" type="button" aria-label="Mostrar palavra-passe" aria-pressed="false">Mostrar</button>
           </div>
-          <button class="botao" type="submit">Enviar código</button>
-        </form>
-        <div class="secundarias"><button class="ligacao" type="button" data-mudar>Mudar a ligação ao Supabase</button></div>`);
-      const form = el.querySelector('form');
-      const alerta = el.querySelector('[role="alert"]');
-      const botao = form.querySelector('button[type="submit"]');
-      form.email.value = anterior;
-      el.querySelector('[data-mudar]').addEventListener('click', () => rejeitar(new Error('mudar-ligacao')));
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const email = form.email.value.trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          alerta.textContent = 'Escreva um email completo, como nome@exemplo.pt.';
-          form.email.focus();
-          return;
-        }
-        alerta.textContent = '';
-        ocupado(botao, true);
-        try {
-          const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-          if (error) throw error;
-          pedirCodigo(email);
-        } catch (erro) {
-          alerta.textContent = mensagemEnvio(erro);
-          ocupado(botao, false);
-        }
-      });
-      form.email.focus({ preventScroll: true });
-    }
-
-    function pedirCodigo(email) {
-      const el = caixa(raiz, `
-        <h1>Introduzir o código</h1>
-        <p class="explica">Enviámos um código para <b></b>. Pode demorar um minuto a chegar.</p>
-        <form novalidate>
-          <p class="alerta" role="alert"></p>
-          <div class="campo">
-            <label for="entrar-codigo">Código</label>
-            <input id="entrar-codigo" class="codigo" name="codigo" type="text" inputmode="numeric" pattern="[0-9]{6}"
-              maxlength="6" autocomplete="one-time-code" enterkeyhint="go" required>
-          </div>
-          <button class="botao" type="submit">Entrar</button>
-        </form>
-        <div class="secundarias">
-          <button class="ligacao" type="button" data-outro>Usar outro email</button>
-          <button class="ligacao" type="button" data-reenviar>Enviar outra vez</button>
-        </div>`);
-      el.querySelector('.explica b').textContent = email;
-      const form = el.querySelector('form');
-      const alerta = el.querySelector('[role="alert"]');
-      const botao = form.querySelector('button[type="submit"]');
-      const campo = form.codigo;
-      let aVerificar = false;
-
-      async function verificar() {
-        const token = campo.value.replace(/\D/g, '');
-        if (token.length !== 6) { alerta.textContent = 'O código tem 6 dígitos.'; return; }
-        if (aVerificar) return;
-        aVerificar = true;
-        alerta.textContent = '';
-        ocupado(botao, true);
-        try {
-          const { data, error } = await auth.verifyOtp({ email, token, type: 'email' });
-          if (error || !data?.session) throw error ?? new Error('sem sessão');
-          resolver(data.session);
-        } catch (erro) {
-          alerta.textContent = mensagemCodigo(erro);
-          ocupado(botao, false);
-          campo.select();
-        } finally {
-          aVerificar = false;
-        }
+        </div>
+        <button class="botao" type="submit">Entrar</button>
+      </form>
+      <div class="secundarias"><button class="ligacao" type="button" data-mudar>Mudar a ligação ao Supabase</button></div>`);
+    const form = el.querySelector('form');
+    const alerta = el.querySelector('[role="alert"]');
+    const botao = form.querySelector('button[type="submit"]');
+    const olho = el.querySelector('.olho');
+    el.querySelector('[data-mudar]').addEventListener('click', () => rejeitar(new Error('mudar-ligacao')));
+    olho.addEventListener('click', () => {
+      const ver = form.password.type === 'password';
+      form.password.type = ver ? 'text' : 'password';
+      olho.setAttribute('aria-pressed', String(ver));
+      olho.textContent = ver ? 'Esconder' : 'Mostrar';
+    });
+    let aEntrar = false;
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (aEntrar) return;
+      const email = form.email.value.trim();
+      const password = form.password.value;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        alerta.textContent = 'Escreva um email completo, como nome@exemplo.pt.';
+        form.email.focus();
+        return;
       }
-
-      // Só dígitos; aos 6 entra logo (o iPhone preenche o código a partir do email).
-      campo.addEventListener('input', () => {
-        const limpo = campo.value.replace(/\D/g, '').slice(0, 6);
-        if (limpo !== campo.value) campo.value = limpo;
-        if (limpo.length === 6) verificar();
-      });
-      form.addEventListener('submit', (e) => { e.preventDefault(); verificar(); });
-      el.querySelector('[data-outro]').addEventListener('click', () => pedirEmail(email));
-      const reenviar = el.querySelector('[data-reenviar]');
-      reenviar.addEventListener('click', async () => {
-        ocupado(reenviar, true);
-        const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true } }).catch((x) => ({ error: x }));
-        alerta.textContent = error ? mensagemEnvio(error) : '';
-        ocupado(reenviar, false);
-        if (!error) esperarParaReenviar(reenviar);
-      });
-      // O código acabou de ser enviado: só se pede outro passado um minuto.
-      esperarParaReenviar(reenviar);
-      campo.focus({ preventScroll: true });
-    }
+      if (!password) {
+        alerta.textContent = 'Escreva a palavra-passe.';
+        form.password.focus();
+        return;
+      }
+      aEntrar = true;
+      alerta.textContent = '';
+      ocupado(botao, true);
+      try {
+        const { data, error } = await auth.signInWithPassword({ email, password });
+        if (error || !data?.session) throw error ?? new Error('sem sessão');
+        resolver(data.session);
+      } catch (erro) {
+        alerta.textContent = mensagemEntrada(erro);
+        ocupado(botao, false);
+        aEntrar = false;
+      }
+    });
+    form.email.focus({ preventScroll: true });
   });
 }

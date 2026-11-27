@@ -68,41 +68,75 @@ test('na demonstração o #config= também sai da barra de endereço', async ({ 
   expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
 });
 
-test('entrar com email e código de 6 dígitos', async ({ page }) => {
+test('entrar com email e palavra-passe', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
   const email = page.getByLabel('Email');
+  const senha = page.getByLabel('Palavra-passe', { exact: true });
   await expect(email).toHaveAttribute('type', 'email');
-  await expect(email).toHaveAttribute('autocomplete', 'email');
+  await expect(email).toHaveAttribute('autocomplete', 'username');
+  await expect(email).toHaveAttribute('autocapitalize', 'none');
+  await expect(senha).toHaveAttribute('type', 'password');
+  await expect(senha).toHaveAttribute('autocomplete', 'current-password');
+  await expect(page.locator('form input[name="email"]')).toHaveCount(1);
   for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
+
+  // Mostrar e esconder a palavra-passe.
+  const olho = page.getByRole('button', { name: 'Mostrar palavra-passe' });
+  await expect(olho).toHaveAttribute('aria-pressed', 'false');
+  await olho.click();
+  await expect(senha).toHaveAttribute('type', 'text');
+  await expect(page.getByRole('button', { name: 'Mostrar palavra-passe' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Mostrar palavra-passe' }).click();
+  await expect(senha).toHaveAttribute('type', 'password');
+
   await email.fill('alguem@exemplo.pt');
-  await page.getByRole('button', { name: 'Enviar código' }).click();
+  await senha.fill('errada');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Email ou palavra-passe errados.');
 
-  const codigo = page.getByLabel('Código');
-  await expect(codigo).toBeVisible();
-  await expect(codigo).toHaveAttribute('inputmode', 'numeric');
-  await expect(codigo).toHaveAttribute('autocomplete', 'one-time-code');
-  await expect(codigo).toHaveAttribute('maxlength', '6');
-  for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
-  // Pedir outro código só passado um minuto, com a contagem à vista.
-  const reenviar = page.getByRole('button', { name: /^Enviar outra vez/ });
-  await expect(reenviar).toBeDisabled();
-  await expect(reenviar).toHaveText(/^Enviar outra vez \((60|59|58) s\)$/);
-  expect(await page.evaluate(() => globalThis.__supabaseFalso.otp)).toEqual([
-    { email: 'alguem@exemplo.pt', options: { shouldCreateUser: true } },
-  ]);
-
-  await codigo.fill('000000');
-  await expect(page.getByRole('alert')).toContainText('Código errado ou expirado');
-  await codigo.fill('123456');
+  await senha.fill('certa');
+  await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
-  expect(await page.evaluate(() => globalThis.__supabaseFalso.verificar.at(-1))).toEqual(
-    { email: 'alguem@exemplo.pt', token: '123456', type: 'email' },
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.entrar.at(-1))).toEqual(
+    { email: 'alguem@exemplo.pt', password: 'certa' },
   );
 
   // A sessão fica: ao voltar a abrir, entra logo.
   await page.reload();
   await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
+});
+
+test('entrar com Enter no campo da palavra-passe', async ({ page }) => {
+  await comConfig(page);
+  await page.goto('/');
+  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await page.getByLabel('Palavra-passe', { exact: true }).fill('certa');
+  await page.getByLabel('Palavra-passe', { exact: true }).press('Enter');
+  await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
+});
+
+test('entrar sem rede ou com limite de pedidos mostra a mensagem certa', async ({ page }) => {
+  await comConfig(page);
+  await page.goto('/');
+  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await page.getByLabel('Palavra-passe', { exact: true }).fill('sem-rede');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Sem ligação. Tente outra vez quando tiver rede.');
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeEnabled();
+  await page.getByLabel('Palavra-passe', { exact: true }).fill('muitas');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toContainText('Espere um minuto');
+});
+
+test('entrar com campos vazios pede os dois', async ({ page }) => {
+  await comConfig(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toContainText('email');
+  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toContainText('palavra-passe');
 });
 
 test('demonstração abre em novembro de 2026 com a navegação certa', async ({ page }, info) => {
