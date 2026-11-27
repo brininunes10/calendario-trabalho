@@ -1,0 +1,221 @@
+import { test, expect, beforeAll } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+
+// Esquema sob teste. Antes dele, imita-se o mínimo do Supabase:
+// papéis, auth.uid(), esquema storage e as permissões por omissão.
+const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
+
+const STUBS = `
+create role authenticated nologin;
+create role anon nologin;
+
+create schema auth;
+create function auth.uid() returns uuid language sql stable
+  as $$ select nullif(current_setting('teste.uid', true), '')::uuid $$;
+grant usage on schema auth to authenticated, anon;
+grant execute on function auth.uid() to authenticated, anon;
+
+create schema storage;
+create table storage.buckets (id text primary key, name text, public bool);
+create table storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text, name text, owner uuid default auth.uid()
+);
+create function storage.foldername(name text) returns text[] language sql immutable
+  as $$ select (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1] $$;
+alter table storage.objects enable row level security;
+grant usage on schema storage to authenticated, anon;
+grant all on storage.objects, storage.buckets to authenticated, anon;
+
+-- Como no Supabase: tudo o que se cria em public fica com todas as permissões para estes papéis.
+grant usage on schema public to authenticated, anon;
+alter default privileges in schema public grant all on tables to authenticated, anon;
+alter default privileges in schema public grant all on functions to authenticated, anon;
+alter default privileges in schema public grant all on sequences to authenticated, anon;
+`;
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+let db;
+
+// Corre `fn` como utilizador autenticado `uid` e volta sempre ao papel original.
+async function como(uid, fn) {
+  await db.exec(`set role authenticated; set teste.uid = '${uid}';`);
+  try { return await fn(); }
+  finally { await db.exec(`reset role; reset teste.uid;`); }
+}
+const q = (sql, params) => db.query(sql, params).then((r) => r.rows);
+
+beforeAll(async () => {
+  db = new PGlite();
+  await db.exec(STUBS);
+});
+
+test('aplica o esquema', async () => {
+  await db.exec(schema);
+});
+
+test('só vê as próprias linhas', async () => {
+  await como(A, () => q(`insert into dias (data, tipo, atualizado_em) values ('2026-03-02', 'ferias', now())`));
+  expect(await como(A, () => q(`select * from dias`))).toHaveLength(1);
+  expect(await como(B, () => q(`select * from dias`))).toHaveLength(0);
+  const [linha] = await como(A, () => q(`select user_id from dias`));
+  expect(linha.user_id).toBe(A);
+});
+
+test('não se pode inserir em nome de outra pessoa', async () => {
+  await expect(como(B, () => q(`insert into dias (user_id, data, tipo) values ($1, '2026-03-03', 'falta')`, [A])))
+    .rejects.toThrow(/row-level security/);
+});
+
+test('dias só aceita tipos guardáveis', async () => {
+  await expect(como(A, () => q(`insert into dias (data, tipo) values ('2026-03-04', 'fim_de_semana')`)))
+    .rejects.toThrow(/check constraint/);
+});
+
+test('dias aceita upsert e delete', async () => {
+  const upsert = (tipo) => q(
+    `insert into dias (data, tipo, atualizado_em) values ('2026-03-05', $1, now())
+     on conflict (user_id, data) do update set tipo = excluded.tipo, atualizado_em = excluded.atualizado_em`, [tipo]);
+  await como(A, async () => {
+    await upsert('ferias');
+    await upsert('falta');
+    expect(await q(`select tipo from dias where data = '2026-03-05'`)).toEqual([{ tipo: 'falta' }]);
+    await q(`delete from dias where data = '2026-03-05'`);
+    expect(await q(`select * from dias where data = '2026-03-05'`)).toHaveLength(0);
+  });
+  // B não apaga nem altera as linhas de A
+  await como(B, () => q(`delete from dias`));
+  await como(B, () => q(`update dias set tipo = 'falta'`));
+  expect(await como(A, () => q(`select tipo from dias`))).toEqual([{ tipo: 'ferias' }]);
+});
+
+test('ninguém pode esvaziar tabelas com truncate', async () => {
+  await expect(como(A, () => q(`truncate dias`))).rejects.toThrow(/permission denied/);
+});
+
+const N1 = 'aaaaaaaa-0000-4000-8000-000000000001';
+const novaVersao = (id, extra = {}) => q(
+  `insert into nota_versoes (id, nota_id, versao, data, tipo, texto, criada_em, criada_no_aparelho)
+   values (coalesce($1::uuid, gen_random_uuid()), $2, 1, '2026-03-02', 'consulta', $3, $4, now())
+   on conflict (id) do nothing returning *`,
+  [id, extra.nota ?? N1, extra.texto ?? 'texto', extra.criada ?? '2000-01-01T00:00:00Z']);
+
+test('criada_em é a do servidor', async () => {
+  const [nota] = await como(A, () => q(
+    `insert into notas (id, criada_em, criada_no_aparelho) values ($1, '2000-01-01', '2026-03-02T10:00:00Z') returning *`, [N1]));
+  expect(nota.criada_em.getFullYear()).toBeGreaterThanOrEqual(2026);
+  expect(nota.criada_no_aparelho.toISOString()).toBe('2026-03-02T10:00:00.000Z');
+  const [v] = await como(A, () => novaVersao(null));
+  expect(v.criada_em.getFullYear()).toBeGreaterThanOrEqual(2026);
+});
+
+test('versao atribuída pelo servidor', async () => {
+  await como(A, () => novaVersao(null, { texto: 'segunda' }));
+  const linhas = await como(A, () => q(`select versao, texto from nota_versoes where nota_id = $1 order by versao`, [N1]));
+  expect(linhas.map((l) => l.versao)).toEqual([1, 2]);
+  expect(linhas[1].texto).toBe('segunda');
+});
+
+test('reenviar a mesma versão (mesmo id) não cria outra', async () => {
+  const id = 'bbbbbbbb-0000-4000-8000-000000000001';
+  await como(A, async () => {
+    const primeira = await novaVersao(id, { texto: 'fila' });
+    const repetida = await novaVersao(id, { texto: 'fila' });
+    expect(primeira).toHaveLength(1);
+    expect(repetida).toHaveLength(0);
+    await q(`insert into nota_versoes (id, nota_id, data, tipo) values ($1, $2, '2026-03-02', 'consulta') on conflict do nothing`, [id, N1]);
+    await q(`insert into notas (id) values ($1) on conflict do nothing`, [N1]);
+    expect(await q(`select * from nota_versoes where id = $1`, [id])).toHaveLength(1);
+    expect(await q(`select versao from nota_versoes where nota_id = $1 order by versao`, [N1])).toEqual([{ versao: 1 }, { versao: 2 }, { versao: 3 }]);
+    expect(await q(`select * from notas`)).toHaveLength(1);
+  });
+});
+
+test('nota_versoes não aceita update nem delete', async () => {
+  await como(A, async () => {
+    await expect(q(`update nota_versoes set texto = 'mudado'`)).rejects.toThrow(/permission denied/);
+    await expect(q(`delete from nota_versoes`)).rejects.toThrow(/permission denied/);
+    await expect(q(`update notas set criada_em = now()`)).rejects.toThrow(/permission denied/);
+    await expect(q(`delete from notas`)).rejects.toThrow(/permission denied/);
+    await expect(q(`truncate nota_versoes`)).rejects.toThrow(/permission denied/);
+  });
+});
+
+test('outra pessoa não vê nem acrescenta versões às notas de A', async () => {
+  expect(await como(B, () => q(`select * from notas`))).toHaveLength(0);
+  expect(await como(B, () => q(`select * from nota_versoes`))).toHaveLength(0);
+  await expect(como(B, () => novaVersao(null))).rejects.toThrow(/nota inexistente/);
+  await expect(como(B, () => q(`insert into nota_versoes (user_id, nota_id, data, tipo) values ($1, $2, '2026-03-02', 'outro')`, [A, N1])))
+    .rejects.toThrow(/nota inexistente|row-level security/);
+});
+
+test('anexos só inserção', async () => {
+  const id = 'cccccccc-0000-4000-8000-000000000001';
+  const inserir = () => q(
+    `insert into anexos (id, nota_id, versao, caminho, nome, tipo_mime, tamanho, criado_em, criado_no_aparelho)
+     values ($1, $2, 2, $3, 'baixa.pdf', 'application/pdf', 1234, '2000-01-01', now()) on conflict (id) do nothing returning *`,
+    [id, N1, `${A}/${id}-baixa.pdf`]);
+  await como(A, async () => {
+    const [a] = await inserir();
+    expect(a.criado_em.getFullYear()).toBeGreaterThanOrEqual(2026);
+    expect(await inserir()).toHaveLength(0);
+    expect(await q(`select * from anexos`)).toHaveLength(1);
+    await expect(q(`update anexos set nome = 'x'`)).rejects.toThrow(/permission denied/);
+    await expect(q(`delete from anexos`)).rejects.toThrow(/permission denied/);
+    // caminho tem de ficar na pasta da própria pessoa
+    await expect(q(`insert into anexos (id, recibo_ano, recibo_mes, caminho, nome, tipo_mime, tamanho)
+                    values (gen_random_uuid(), 2026, 3, $1, 'r.pdf', 'application/pdf', 1)`, [`${B}/x-r.pdf`])).rejects.toThrow(/check constraint/);
+  });
+  expect(await como(B, () => q(`select * from anexos`))).toHaveLength(0);
+});
+
+test('anon não lê nada', async () => {
+  await db.exec(`set role anon`);
+  try {
+    await expect(q(`select * from dias`)).rejects.toThrow(/permission denied/);
+    await expect(q(`select * from nota_versoes`)).rejects.toThrow(/permission denied/);
+  } finally { await db.exec(`reset role`); }
+});
+
+test('tabelas editáveis: cada pessoa só mexe nas suas', async () => {
+  await como(A, async () => {
+    await q(`insert into anos (ano, inicio, dias_ferias, ferias_transitadas, valor_diario_cent, carnaval, atualizado_em)
+             values (2026, '2026-03-02', 22, 0, 5345, true, now())`);
+    await q(`insert into recibos (ano, mes, dias_pagos, valor_cent) values (2026, 3, 22, 120000)`);
+    const [l] = await q(`insert into licencas (id, inicio, fim, descricao) values (gen_random_uuid(), '2026-05-04', '2026-05-29', 'x') returning id`);
+    await q(`insert into pagamentos (id, data, descricao, dias, valor_cent, licenca_id) values (gen_random_uuid(), '2026-06-01', 'y', 3, 1000, $1)`, [l.id]);
+    await q(`update recibos set dias_pagos = 21 where ano = 2026 and mes = 3`);
+    await expect(q(`insert into recibos (ano, mes, dias_pagos) values (2026, 13, 1)`)).rejects.toThrow(/check constraint/);
+  });
+  await como(B, async () => {
+    for (const t of ['anos', 'recibos', 'licencas', 'pagamentos']) expect(await q(`select * from ${t}`)).toHaveLength(0);
+  });
+  await como(A, async () => {
+    expect(await q(`select dias_pagos from recibos`)).toEqual([{ dias_pagos: 21 }]);
+    await q(`delete from pagamentos`);
+    await q(`delete from licencas`);
+    expect(await q(`select * from licencas`)).toHaveLength(0);
+  });
+});
+
+test('bucket anexos é privado e só se escreve e lê na própria pasta', async () => {
+  expect(await q(`select id, public from storage.buckets where id = 'anexos'`)).toEqual([{ id: 'anexos', public: false }]);
+  await como(A, async () => {
+    await q(`insert into storage.objects (bucket_id, name) values ('anexos', $1)`, [`${A}/u-a.pdf`]);
+    await expect(q(`insert into storage.objects (bucket_id, name) values ('anexos', $1)`, [`${B}/u-b.pdf`])).rejects.toThrow(/row-level security/);
+    await expect(q(`insert into storage.objects (bucket_id, name) values ('outro', $1)`, [`${A}/u-c.pdf`])).rejects.toThrow(/row-level security/);
+    expect(await q(`select name from storage.objects`)).toHaveLength(1);
+    // sem regras de update/delete: nada muda
+    await q(`update storage.objects set name = 'x'`);
+    await q(`delete from storage.objects`);
+    expect(await q(`select name from storage.objects`)).toEqual([{ name: `${A}/u-a.pdf` }]);
+  });
+  expect(await como(B, () => q(`select * from storage.objects`))).toHaveLength(0);
+});
+
+test('o esquema pode correr outra vez sem erro', async () => {
+  await db.exec(schema);
+  expect(await como(A, () => q(`select versao from nota_versoes where nota_id = $1`, [N1]))).toHaveLength(3);
+});
