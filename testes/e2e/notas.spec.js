@@ -340,7 +340,7 @@ test('nota criada sem rede aparece logo e fica por enviar; com rede é enviada',
   await expect(nota).toHaveCount(0);
   const c = cartao(page, 'Escrita sem rede');
   await expect(c).toContainText('por enviar');
-  await expect(page.locator('.sync')).toHaveText('Sem rede: sincronização em pausa · 2 alterações por enviar');
+  await expect(page.locator('.sync')).toHaveText('2 alterações por enviar'); // demonstração: sem aviso de pausa
 
   await context.setOffline(false);
   await expect(page.locator('.sync')).toHaveText('');

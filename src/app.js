@@ -157,6 +157,7 @@ async function arrancar() {
       }
       try {
         estado.remoto = await criarRemoto(config);
+        enviarRecursosAoSW();
       } catch {
         raiz.innerHTML = '';
         await mostrarLigar(raiz, { erro: 'Não foi possível abrir a ligação ao Supabase. Confirme a internet e os dados.' })
@@ -174,6 +175,7 @@ async function arrancar() {
       try {
         const sessao = await mostrarEntrar(raiz, auth);
         dono = sessao?.user?.id ?? idGuardado();
+        enviarRecursosAoSW();
         break;
       } catch {
         // "Mudar a ligação ao Supabase": a cópia local é do projeto antigo.
@@ -218,6 +220,13 @@ function registarServiceWorker() {
   navigator.serviceWorker.register('sw.js').catch(() => {});
   // Primeira visita: o que a página carregou antes de o service worker a controlar não passou por
   // ele. Manda-lhe esses endereços para os guardar (ele escolhe o que aceita).
+  enviarRecursosAoSW();
+}
+
+// O supabase-js (CDN) pode acabar de carregar depois de o service worker estar pronto: por isso
+// volta a chamar-se depois de ligar ao Supabase e de entrar. O service worker salta o que já guardou.
+function enviarRecursosAoSW() {
+  if (!('serviceWorker' in navigator)) return;
   navigator.serviceWorker.ready.then((reg) => {
     const urls = performance.getEntriesByType('resource')
       .filter((e) => !['fetch', 'xmlhttprequest', 'beacon'].includes(e.initiatorType))
@@ -441,7 +450,7 @@ let ultimoSync = '';
 function mostrarSync() {
   if (!zonaSync || !estado.sync) return;
   const n = estado.sync.pendentes();
-  const pausa = !erroSync && (semRede || semLigacao());
+  const pausa = !erroSync && (semRede || semLigacao()) && !demo;
   const titulo = erroSync ? (erroSync.envio ? 'Há uma alteração que não foi enviada' : 'Não foi possível atualizar os dados') : '';
   const texto = erroSync ? explicarErro(erroSync.erro, erroSync.envio) + (n > 1 ? ` ${n} alterações à espera.` : '') : '';
   const tecnico = erroSync ? textoDe(erroSync.erro) : '';

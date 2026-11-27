@@ -69,9 +69,10 @@ export function createClient() {
 
 // alvo: page (por omissão) ou context. Com o service worker ligado, só o context apanha os
 // pedidos que ele faz.
-export async function semRede(alvo) {
-  await alvo.route(/^(?!http:\/\/localhost:4173\/)/, (route) => {
+export async function semRede(alvo, { atrasoSupabaseMs = 0 } = {}) {
+  await alvo.route(/^(?!http:\/\/localhost:4173\/)/, async (route) => {
     if (route.request().url().includes('@supabase/supabase-js')) {
+      if (atrasoSupabaseMs) await new Promise((r) => setTimeout(r, atrasoSupabaseMs));
       return route.fulfill({
         status: 200,
         contentType: 'text/javascript',

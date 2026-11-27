@@ -489,4 +489,31 @@ test.describe('sem rede depois da primeira visita', () => {
     expect(sessao.access_token).toBe('falso-renovado');
     expect(sessao.expires_at * 1000).toBeGreaterThan(Date.now());
   });
+
+  test('supabase-js que acaba de carregar depois do service worker pronto fica guardado', async ({ page, context }) => {
+    await semRede(context, { atrasoSupabaseMs: 1500 });
+    await comConfig(page);
+    await comSessao(page);
+    await page.goto('/?hoje=2026-11-27');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await expect(page.locator('.grelha')).toHaveAttribute('data-pronta', 'sim');
+    await esperarCache(page, [SUPABASE_CDN]);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await context.setOffline(false);
+  });
+
+  test('na demonstração sem rede não aparece a pausa de sincronização', async ({ page, context }) => {
+    await page.goto(DEMO);
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await esperarCache(page);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await expect(page.getByText(PAUSA)).toHaveCount(0);
+    await context.setOffline(false);
+  });
 });
