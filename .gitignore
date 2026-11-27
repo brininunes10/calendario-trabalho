@@ -1,0 +1,8 @@
+node_modules/
+*.xlsx
+*.pdf
+testes/privado/
+.env*
+.superpowers/
+test-results/
+playwright-report/
