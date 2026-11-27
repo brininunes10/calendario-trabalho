@@ -146,7 +146,7 @@ export function abrirDia(data) {
     aplicarEstado.textContent = `${uteis.length === 1 ? '1 dia marcado' : `${uteis.length} dias marcados`} como ${NOME[tipo]}.`;
   });
 
-  corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota({ data }));
+  corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota(null, { data }));
 
   const parar = estado.sync.aoMudar(agendar);
   const celula = () => document.querySelector(`.grelha [data-data="${data}"]`);

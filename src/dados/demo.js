@@ -68,6 +68,11 @@ function dadosIniciais() {
 
 const copia = (x) => structuredClone(x);
 
+// Sem rede o "servidor" de exemplo também não responde (como o fetch: TypeError).
+function comRede() {
+  if (globalThis.navigator?.onLine === false) throw new TypeError('Failed to fetch');
+}
+
 export function criarDemo({ vazio = false } = {}) {
   const inicial = vazio ? {} : dadosIniciais();
   const comColunas = (t, l) => (EDITAVEIS.includes(t) ? { apagado: false, ...l } : l);
@@ -76,10 +81,12 @@ export function criarDemo({ vazio = false } = {}) {
 
   return {
     async puxar() {
+      comRede();
       return { tabelas: Object.fromEntries(Object.entries(tabelas).map(([t, linhas]) => [t, copia([...linhas.values()])])) };
     },
 
     async enviar(op) {
+      comRede();
       const { tabela, tipo } = op;
       const linhas = tabelas[tabela];
       if (!linhas) throw new Error(`tabela desconhecida: ${tabela}`);
@@ -105,10 +112,12 @@ export function criarDemo({ vazio = false } = {}) {
     },
 
     async enviarFicheiro(caminho, blob) {
+      comRede();
       if (!ficheiros.has(caminho)) ficheiros.set(caminho, blob);
     },
 
     async urlTemporario(caminho) {
+      comRede();
       const f = ficheiros.get(caminho);
       if (f == null) throw new Error('ficheiro inexistente');
       if (typeof f === 'string') return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(f)}`;

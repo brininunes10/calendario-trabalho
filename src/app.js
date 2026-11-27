@@ -9,6 +9,7 @@ import { criarSync, ctxDe } from './dados/sync.js';
 import { criarRemoto } from './dados/remoto.js';
 import { criarDemo, QUEM as PESSOA_DEMO } from './dados/demo.js';
 import { mostrarMes as desenharMes } from './ui/mes.js';
+import { mostrarNotas } from './ui/notas.js';
 import { mostrarLigar, mostrarEntrar, configValida } from './ui/entrar.js';
 
 const CONFIG = 'ponto-config';
@@ -214,7 +215,7 @@ function hojeComoMes() {
 
 export function irPara(secao, params, { focar = false } = {}) {
   if (!conteudo) return;
-  const secoes = { mes: mostrarMes, ano: porFazer, notas: porFazer, definicoes: porFazer };
+  const secoes = { mes: mostrarMes, ano: porFazer, notas: mostrarNotas, definicoes: porFazer };
   const mostrar = secoes[secao];
   if (!mostrar) throw new Error(`secção desconhecida: ${secao}`);
   const mudou = estado.secao !== secao;

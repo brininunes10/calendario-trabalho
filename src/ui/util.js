@@ -21,32 +21,49 @@ export function aparencia(e) {
   }
 }
 
-// Notas atuais (não arquivadas) de um mês 'AAAA-MM' ou de um dia, com o número de anexos.
-export async function lerNotas({ mes, data }) {
-  const [notas, versoes, anexos] = await Promise.all(['notas', 'nota_versoes', 'anexos'].map((t) => estado.local.ler(t)));
-  const lista = notasAtuais(notas, versoes, { mes: mes ?? data.slice(0, 7) }).filter((n) => !data || n.data === data);
+// Data e hora no fuso do aparelho: '27/11/2026, 14:05'.
+const dataHoraFmt = new Intl.DateTimeFormat('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const dataHora = (iso) => (iso && !Number.isNaN(Date.parse(iso)) ? dataHoraFmt.format(new Date(iso)) : '');
+
+// Junta a cada nota o número de anexos à vista e se tem versões por enviar (sem número do servidor).
+export function completarNotas(lista, versoes, anexos) {
+  const porEnviar = new Set(versoes.filter((v) => v.versao == null).map((v) => v.nota_id));
   for (const n of lista) {
     const ocultos = new Set(n.anexos_ocultos);
     n.anexos = anexos.filter((a) => a.nota_id === n.id && !ocultos.has(a.id)).length;
+    n.porEnviar = porEnviar.has(n.id);
   }
   return lista;
 }
 
-// Cartão de nota (lista do mês e folha do dia). Tocar abre a nota (Tarefa 8).
-export function cartaoNota(n) {
+// Notas atuais (não arquivadas) de um mês 'AAAA-MM' ou de um dia, com o número de anexos.
+export async function lerNotas({ mes, data }) {
+  const [notas, versoes, anexos] = await Promise.all(['notas', 'nota_versoes', 'anexos'].map((t) => estado.local.ler(t)));
+  const lista = notasAtuais(notas, versoes, { mes: mes ?? data.slice(0, 7) }).filter((n) => !data || n.data === data);
+  return completarNotas(lista, versoes, anexos);
+}
+
+// Cartão de nota (lista do mês, folha do dia, ecrã Notas). Tocar abre a nota.
+// detalhe: mostra também quando foi criada, quantas versões tem e se está arquivada.
+export function cartaoNota(n, { detalhe = false } = {}) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'nota';
   const [, m, d] = n.data.split('-').map(Number);
   const horas = [n.hora_entrada && `Entrada ${n.hora_entrada.slice(0, 5)}`, n.hora_saida && `Saída ${n.hora_saida.slice(0, 5)}`].filter(Boolean);
-  const meta = [n.pessoa, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`)].filter(Boolean);
+  const meta = [n.pessoa, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`), n.porEnviar && 'por enviar'].filter(Boolean);
+  const registo = detalhe
+    ? [n.arquivada && 'arquivada', `criada a ${dataHora(n.criada_em)}`, n.versoes > 1 && `${n.versoes} versões`].filter(Boolean)
+    : [];
   b.innerHTML = `<span class="nota-quando"><b>${d}</b>${nomeMes(m).slice(0, 3)}</span>
     <span class="nota-corpo">
       <span class="nota-tipo">${esc([TIPOS_NOTA[n.tipo] ?? n.tipo, ...horas].join(' · '))}</span>
-      <span class="nota-texto">${esc(n.texto)}</span>
+      ${n.texto ? `<span class="nota-texto">${esc(n.texto)}</span>` : ''}
       ${meta.length ? `<span class="nota-meta">${esc(meta.join(' · '))}</span>` : ''}
+      ${registo.length ? `<span class="nota-meta nota-registo">${esc(registo.join(' · '))}</span>` : ''}
     </span>`;
-  b.setAttribute('aria-label', `${diaEMes(n.data)}, ${TIPOS_NOTA[n.tipo] ?? n.tipo}: ${n.texto}`);
-  b.addEventListener('click', () => abrirNota({ id: n.id, data: n.data }));
+  if (n.arquivada) b.classList.add('arquivada');
+  b.setAttribute('aria-label', [`${diaEMes(n.data)}, ${TIPOS_NOTA[n.tipo] ?? n.tipo}`, n.texto].filter(Boolean).join(': '));
+  b.addEventListener('click', () => abrirNota(n.id, { data: n.data }));
   return b;
 }
