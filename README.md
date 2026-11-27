@@ -1,0 +1,40 @@
+# Ponto
+
+O Ponto é uma app para o telemóvel e para o computador que substitui o calendário de trabalho em Excel. Mostra cada mês com os dias de trabalho, férias, licenças, feriados e faltas, conta o subsídio de alimentação e as férias por gozar, compara com os recibos e guarda notas com anexos. Funciona sem rede e sincroniza quando a rede volta.
+
+## Como usar
+
+Siga o guia [docs/instalar.md](docs/instalar.md): criar o projeto no Supabase, publicar a app e ligar cada aparelho.
+
+## Privacidade
+
+- Este repositório não tem dados pessoais: nem nomes, nem emails, nem endereços de projetos, nem chaves.
+- Os dados ficam no projeto Supabase de quem usa a app, com regras que só deixam cada conta ver os seus.
+- O endereço do projeto e a chave pública colam-se uma vez em cada aparelho e ficam guardados só nesse aparelho.
+- Os testes usam apenas dados inventados.
+
+## Desenvolvimento
+
+É preciso o Node.js 22 ou mais recente.
+
+```sh
+npm install
+npm test        # testes da lógica (Vitest)
+npm run e2e     # testes no browser (Playwright, iPhone 15 emulado e computador)
+npm run serve   # serve a app em http://localhost:4173
+```
+
+Para ver a app sem Supabase, com dados de exemplo e um dia fixo:
+`http://localhost:4173/?demo&hoje=2026-11-27` (o formato é `?demo&hoje=AAAA-MM-DD`).
+
+### Service worker
+
+O `sw.js` vai primeiro à rede e só usa a cópia guardada quando não há rede (ou a rede demora mais de 3 segundos a abrir a app). Por isso, uma publicação nova chega sozinha. Só é preciso mudar `VERSAO` no `sw.js` se o próprio service worker mudar de forma que obrigue a deitar fora a cache antiga.
+
+### Ler o Excel (SheetJS)
+
+A importação do Excel usa o SheetJS 0.18.5, carregado do jsDelivr. A versão 0.20.x não está no npm nem no jsDelivr. A 0.18.5 tem falhas conhecidas com ficheiros maliciosos, por isso corre dentro de um Worker separado, que é terminado depois de responder. Só lê o Excel da própria pessoa, no aparelho dela.
+
+## Licença
+
+Sem licença definida.

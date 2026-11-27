@@ -3,8 +3,11 @@ import { defineConfig, devices, chromium } from '@playwright/test';
 
 // Se o Chromium desta versão do Playwright não estiver instalado, usa o que houver em
 // PLAYWRIGHT_BROWSERS_PATH/chromium (ambientes sem acesso à transferência dos browsers).
-const alternativo = `${process.env.PLAYWRIGHT_BROWSERS_PATH ?? ''}/chromium`;
-const launchOptions = !existsSync(chromium.executablePath()) && existsSync(alternativo) ? { executablePath: alternativo } : {};
+// Na CI (npx playwright install) o Chromium certo existe e isto não muda nada.
+const pasta = process.env.PLAYWRIGHT_BROWSERS_PATH;
+const alternativo = pasta ? `${pasta}/chromium` : null;
+const launchOptions = alternativo && !existsSync(chromium.executablePath()) && existsSync(alternativo)
+  ? { executablePath: alternativo } : {};
 
 export default defineConfig({
   testDir: 'testes/e2e',

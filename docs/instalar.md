@@ -51,16 +51,7 @@ O Ponto entra com email e palavra-passe. A app não tem registo: a conta cria-se
 
 A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A chave `service_role` (ou **Secret key**, `sb_secret_…`) é secreta: nunca a copie para a app nem para o repositório.
 
-## 5. Entrar na app
-
-1. Abra o Ponto no navegador ou no iPhone. Se a app ainda não estiver publicada, faça primeiro o passo 8 e volte aqui.
-2. No ecrã **Ligar ao Supabase**, cole o endereço e a chave do passo anterior.
-3. Escreva o email e a palavra-passe criados no passo 3 e carregue em **Entrar**.
-4. Se o iPhone perguntar, aceite guardar a palavra-passe.
-
-Para mudar a palavra-passe, volte a **Authentication** → **Users**, abra a conta e defina uma nova. A app não tem ecrã para isso.
-
-## 6. Fechar a porta a contas novas
+## 5. Fechar a porta a contas novas
 
 Como a conta já existe, ninguém mais precisa de se registar.
 
@@ -69,24 +60,42 @@ Como a conta já existe, ninguém mais precisa de se registar.
 3. Guarde.
 4. Deixe o fornecedor **Email** ativo: sem ele a sua conta deixa de entrar.
 
-## 7. Segredos no GitHub (pedido automático)
+## 6. Publicar no GitHub Pages
 
-Um projeto gratuito do Supabase entra em pausa se ficar uma semana sem uso. Para o evitar, o repositório faz um pedido automático a cada 3 dias. Para isso precisa do endereço e da chave, guardados como segredos (nunca no código).
+1. No GitHub, abra o repositório e vá a **Settings** → **Pages**.
+2. Em **Source**, escolha **Deploy from a branch**.
+3. Escolha o ramo `main` e a pasta `/ (root)`. Carregue em **Save**.
+4. Ao fim de alguns minutos aparece o endereço da app, algo como `https://<utilizador>.github.io/<repositório>/`.
+
+## 7. Manter o projeto ativo
+
+Um projeto gratuito do Supabase entra em pausa se ficar uma semana sem uso. Para o evitar, o repositório tem um pedido automático (`.github/workflows/manter-ativo.yml`) que faz uma consulta pequena ao projeto a cada 3 dias. Precisa do endereço e da chave pública, guardados como segredos do GitHub (nunca no código).
 
 1. No GitHub, abra o repositório e vá a **Settings** → **Secrets and variables** → **Actions**.
 2. Carregue em **New repository secret** e crie:
-   - `SUPABASE_URL`, com o endereço do projeto;
+   - `SUPABASE_URL`, com o endereço do projeto (passo 4);
    - `SUPABASE_ANON_KEY`, com a chave pública (`anon` ou `sb_publishable_…`).
+3. Para experimentar já, abra **Actions** → **Manter o Supabase ativo** → **Run workflow**. Deve terminar com um visto verde.
 
-## 8. Publicar a app (GitHub Pages)
+Se o pedido falhar (segredos errados, projeto em pausa), o GitHub mostra-o a vermelho em **Actions** e envia um email.
 
-1. No GitHub, abra **Settings** → **Pages**.
-2. Em **Source**, escolha **Deploy from a branch**.
-3. Escolha o ramo `main` e a pasta `/ (root)`. Guarde.
-4. Ao fim de alguns minutos aparece o endereço da app. Abra-o no iPhone, no Safari, e use **Partilhar** → **Adicionar ao ecrã principal**.
+O GitHub desliga os pedidos automáticos de um repositório que fique 60 dias sem commits e envia um email a avisar. Quando receber esse email, abra **Actions** → **Manter o Supabase ativo** e carregue em **Enable workflow** (ou faça um commit qualquer).
+
+## 8. Ligar cada aparelho
+
+Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
+
+1. Abra a app no navegador, no endereço do passo 6.
+2. No ecrã **Ligar ao Supabase**, cole o endereço e a chave pública do passo 4. Ficam guardados só neste aparelho.
+   Em alternativa, abra uma ligação de configuração, que já traz os dois: o endereço da app seguido de `#config=…`. A app guarda os dados e tira-os logo da barra de endereço. Não partilhe essa ligação em sítios públicos.
+3. Escreva o email e a palavra-passe criados no passo 3 e carregue em **Entrar**.
+4. Se o aparelho perguntar, aceite guardar a palavra-passe.
+5. No iPhone, abra a app no **Safari** e use **Partilhar** → **Adicionar ao ecrã principal**. A partir daí abre como uma app, também sem rede.
+
+Para mudar a palavra-passe, volte a **Authentication** → **Users** no Supabase, abra a conta e defina uma nova. A app não tem ecrã para isso.
 
 ## Se algo correr mal
 
 - **"Email ou palavra-passe errados":** confirme o email e a palavra-passe criados no passo 3. Se não se lembra da palavra-passe, defina outra em **Authentication** → **Users**.
-- **"Email not confirmed":** a conta foi criada sem **Auto Confirm User**. Em **Authentication** → **Users**, abra a conta e confirme-a, ou crie-a de novo com essa opção marcada.
-- **"Signups not allowed":** os registos estão desligados (passo 6) e a app não regista contas. Crie a conta no painel (passo 3).
+- **"A conta ainda não está confirmada":** a conta foi criada sem **Auto Confirm User**. Em **Authentication** → **Users**, abra a conta e confirme-a, ou crie-a de novo com essa opção marcada.
+- **"Signups not allowed":** os registos estão desligados (passo 5) e a app não regista contas. Crie a conta no painel (passo 3).
