@@ -8,7 +8,11 @@ function consulta() {
   const q = {
     select: () => q, order: () => q, range: () => q, eq: () => q, upsert: () => q,
     maybeSingle: () => Promise.resolve({ data: null, error: null }),
-    then: (ok, ko) => Promise.resolve({ data: [], error: null }).then(ok, ko),
+    // localStorage 'falso-select-erro' = {message, code, status}: as leituras falham com esse erro.
+    then: (ok, ko) => {
+      const erro = JSON.parse(localStorage.getItem('falso-select-erro') ?? 'null');
+      return Promise.resolve(erro ? { data: null, error: erro } : { data: [], error: null }).then(ok, ko);
+    },
   };
   return q;
 }
@@ -58,6 +62,19 @@ export const configB64 = (c = CONFIG) => Buffer.from(JSON.stringify(c)).toString
 
 export async function comConfig(page, c = CONFIG) {
   await page.addInitScript((v) => localStorage.setItem('ponto-config', v), JSON.stringify(c));
+}
+
+// Sessão já iniciada (só na primeira abertura: um reload não a repõe).
+export async function comSessao(page) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('sessao-posta')) return;
+    sessionStorage.setItem('sessao-posta', '1');
+    localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', user: { id: 'u' } }));
+  });
+}
+
+export async function comErroNasLeituras(page, erro) {
+  await page.addInitScript((v) => localStorage.setItem('falso-select-erro', v), JSON.stringify(erro));
 }
 
 // Todos os campos com letra de pelo menos 16 px (senão o iOS amplia a página).

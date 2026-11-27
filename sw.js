@@ -1,48 +1,48 @@
-// Service worker: guarda a app para abrir sem rede.
-// - Ficheiros da app (mesma origem): cache primeiro; o que não estiver na lista entra na cache ao ser pedido.
-// - Cliente do Supabase na CDN (versão fixa no endereço): cache primeiro.
-// - API e ficheiros do Supabase: sempre pela rede (os dados vivem no IndexedDB, não aqui).
-// Mudar VERSAO a cada publicação: a cache antiga é apagada e a app nova é descarregada.
+// Service worker: a app abre sem rede.
+// - Ficheiros da app e abrir a app (mesma origem): rede primeiro; o que veio da rede fica na cache
+//   e serve quando não há rede. Assim uma publicação nova chega logo, sem mudar nada aqui.
+// - Cliente do Supabase na CDN (versão fixa no endereço, nunca muda): cache primeiro.
+// - API e ficheiros do Supabase: o service worker não lhes toca (os dados vivem no IndexedDB).
 
-const VERSAO = 'ponto-v1';
-const SHELL = [
-  './',
-  'index.html',
-  'manifest.webmanifest',
-  'estilos/tokens.css',
-  'estilos/app.css',
-  'icones/icone.svg',
-  'icones/icone-180.png',
-  'icones/icone-192.png',
-  'icones/icone-512.png',
-  'src/app.js',
-  'src/ui/entrar.js',
-  'src/ui/folha.js',
-  'src/dados/local.js',
-  'src/dados/sync.js',
-  'src/dados/remoto.js',
-  'src/dados/demo.js',
-  'src/logica/formato.js',
-];
+const CACHE = 'ponto-v2';
+const INICIO = ['./', 'index.html'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // Tolerante: se um pedido falhar, a instalação segue (o resto entra na cache ao ser usado).
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.allSettled(INICIO.map((u) => c.add(u))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith('ponto-') && n !== VERSAO).map((n) => caches.delete(n))))
+      .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith('ponto-') && n !== CACHE).map((n) => caches.delete(n))))
       .then(() => self.clients.claim()),
   );
 });
 
-async function cachePrimeiro(pedido, chave = pedido) {
-  const cache = await caches.open(VERSAO);
-  const guardado = await cache.match(chave);
+async function redePrimeiro(pedido, chave) {
+  const cache = await caches.open(CACHE);
+  try {
+    const resposta = await fetch(pedido);
+    if (resposta.ok) await cache.put(chave, resposta.clone());
+    return resposta;
+  } catch (erro) {
+    const guardado = await cache.match(chave);
+    if (guardado) return guardado;
+    throw erro;
+  }
+}
+
+async function cachePrimeiro(pedido) {
+  const cache = await caches.open(CACHE);
+  const guardado = await cache.match(pedido);
   if (guardado) return guardado;
   const resposta = await fetch(pedido);
-  if (resposta.ok) cache.put(chave, resposta.clone());
+  if (resposta.ok) await cache.put(pedido, resposta.clone());
   return resposta;
 }
 
@@ -51,16 +51,13 @@ self.addEventListener('fetch', (e) => {
   if (pedido.method !== 'GET') return;
   const url = new URL(pedido.url);
   if (url.origin === self.location.origin) {
-    // Abrir a app (com ou sem ?demo, #...) é sempre o mesmo index.html.
-    if (pedido.mode === 'navigate') {
-      e.respondWith(cachePrimeiro(pedido, new URL('index.html', self.registration.scope).href));
-      return;
-    }
-    e.respondWith(cachePrimeiro(pedido));
+    // Abrir a app (com ou sem ?demo, ?hoje=…) guarda-se sempre como o mesmo index.html.
+    const chave = pedido.mode === 'navigate' ? new URL('index.html', self.registration.scope).href : pedido;
+    e.respondWith(redePrimeiro(pedido, chave));
     return;
   }
-  if (url.hostname === 'cdn.jsdelivr.net') {
+  if (url.hostname === 'cdn.jsdelivr.net' && /@\d+\.\d+\.\d+/.test(url.pathname)) {
     e.respondWith(cachePrimeiro(pedido));
   }
-  // Tudo o resto (Supabase): o browser trata, pela rede.
+  // Tudo o resto (Supabase): pela rede, sem passar por aqui.
 });

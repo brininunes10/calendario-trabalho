@@ -74,6 +74,22 @@ function mensagemCodigo(error) {
   return 'Código errado ou expirado. Confirme os 6 dígitos ou peça outro código.';
 }
 
+const ESPERA_REENVIO = 60; // segundos
+
+function esperarParaReenviar(botao) {
+  let falta = ESPERA_REENVIO;
+  const mostrar = () => { botao.textContent = falta > 0 ? `Enviar outra vez (${falta} s)` : 'Enviar outra vez'; };
+  botao.disabled = true;
+  mostrar();
+  clearInterval(botao._espera);
+  botao._espera = setInterval(() => {
+    falta -= 1;
+    if (!botao.isConnected) { clearInterval(botao._espera); return; }
+    mostrar();
+    if (falta <= 0) { clearInterval(botao._espera); botao.disabled = false; }
+  }, 1000);
+}
+
 // auth: cliente.auth do supabase-js. Resolve quando há sessão; rejeita com 'mudar-ligacao'.
 export function mostrarEntrar(raiz, auth) {
   return new Promise((resolver, rejeitar) => {
@@ -172,14 +188,16 @@ export function mostrarEntrar(raiz, auth) {
       });
       form.addEventListener('submit', (e) => { e.preventDefault(); verificar(); });
       el.querySelector('[data-outro]').addEventListener('click', () => pedirEmail(email));
-      el.querySelector('[data-reenviar]').addEventListener('click', async (e) => {
-        const b = e.currentTarget;
-        ocupado(b, true);
+      const reenviar = el.querySelector('[data-reenviar]');
+      reenviar.addEventListener('click', async () => {
+        ocupado(reenviar, true);
         const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true } }).catch((x) => ({ error: x }));
         alerta.textContent = error ? mensagemEnvio(error) : '';
-        b.textContent = error ? 'Enviar outra vez' : 'Código enviado';
-        ocupado(b, false);
+        ocupado(reenviar, false);
+        if (!error) esperarParaReenviar(reenviar);
       });
+      // O código acabou de ser enviado: só se pede outro passado um minuto.
+      esperarParaReenviar(reenviar);
       campo.focus({ preventScroll: true });
     }
   });

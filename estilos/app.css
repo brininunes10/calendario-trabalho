@@ -20,6 +20,8 @@ body {
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
+/* Nunca menos de 16 px nos campos: o iOS amplia a página ao tocar num campo mais pequeno. */
+input, textarea, select { font-size: 16px; }
 button {
   border: 0; background: none; cursor: pointer;
 }
@@ -86,7 +88,14 @@ button, .separadores a, .lateral a, summary {
 }
 .sync details { background: var(--card-2); border-radius: 12px; padding: 8px 12px; }
 .sync summary { color: var(--erro); font-weight: 600; cursor: pointer; list-style-position: inside; }
-.sync details p { margin-top: 6px; overflow-wrap: anywhere; }
+.sync details p { margin-top: 6px; overflow-wrap: anywhere; color: var(--ink); }
+.sync details .tecnico { font-size: 12px; color: var(--ink-2); }
+
+/* Modo de demonstração no telemóvel (no computador está na barra lateral). */
+.etiqueta-demo {
+  display: inline-block; margin: 0 0 10px; padding: 3px 10px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; color: var(--ink-2); background: var(--card-2);
+}
 
 /* Cabeçalho de cada secção */
 .topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; min-height: 44px; }
@@ -128,6 +137,7 @@ button, .separadores a, .lateral a, summary {
   .lateral a[aria-current="page"] { background: var(--glass-on); color: var(--ink); }
   .principal { padding: 8px 4px; overflow: auto; overscroll-behavior: contain; }
   .separadores { display: none; }
+  .etiqueta-demo { display: none; }
   .topo h1 { font-size: 34px; line-height: 40px; }
 }
 
@@ -135,7 +145,7 @@ button, .separadores a, .lateral a, summary {
   .lateral a:not([aria-current="page"]):hover { background: rgba(255, 255, 255, .55); color: var(--ink); }
   .setas button:hover { background: var(--card); }
   .botao:hover { filter: brightness(1.06); }
-  .ligacao:hover { text-decoration: underline; }
+  .ligacao:not(:disabled):hover { text-decoration: underline; }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-color-scheme: dark) {
   .lateral a:not([aria-current="page"]):hover { background: rgba(255, 255, 255, .06); }
@@ -187,6 +197,7 @@ button, .separadores a, .lateral a, summary {
   min-height: 44px; display: inline-flex; align-items: center;
   color: var(--accent); font-weight: 500; font-size: 15px; text-decoration: none; background: none;
 }
+.ligacao:disabled { color: var(--ink-2); cursor: default; }
 
 /* ---------- Folha (baixo no telemóvel, painel à direita no computador) ---------- */
 

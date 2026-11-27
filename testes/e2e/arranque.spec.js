@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { semRede, comConfig, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
+import { semRede, comConfig, comSessao, comErroNasLeituras, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
 
 const DEMO = '/?demo&hoje=2026-11-27';
 const ehIphone = (info) => info.project.name === 'iphone';
@@ -12,6 +12,7 @@ test('meta viewport cobre o ecrã e não impede o zoom', async ({ page }) => {
   await page.goto(DEMO);
   const viewport = await page.getAttribute('meta[name="viewport"]', 'content');
   expect(viewport).toContain('viewport-fit=cover');
+  expect(viewport).toContain('interactive-widget=resizes-content');
   expect(viewport).not.toMatch(/user-scalable|maximum-scale/);
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.webmanifest');
@@ -53,6 +54,20 @@ test('a ligação de configuração guarda os valores e limpa o fragmento', asyn
   expect(page.url()).not.toContain('config');
 });
 
+test('ligação de configuração estragada sai da barra de endereço e avisa', async ({ page }) => {
+  await page.goto('/#config=%E0%A4%A');
+  await expect(page.getByRole('alert')).toContainText('não é válida');
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
+});
+
+test('na demonstração o #config= também sai da barra de endereço', async ({ page }) => {
+  await page.goto(`${DEMO}#config=${configB64()}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
+});
+
 test('entrar com email e código de 6 dígitos', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
@@ -69,6 +84,10 @@ test('entrar com email e código de 6 dígitos', async ({ page }) => {
   await expect(codigo).toHaveAttribute('autocomplete', 'one-time-code');
   await expect(codigo).toHaveAttribute('maxlength', '6');
   for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
+  // Pedir outro código só passado um minuto, com a contagem à vista.
+  const reenviar = page.getByRole('button', { name: /^Enviar outra vez/ });
+  await expect(reenviar).toBeDisabled();
+  await expect(reenviar).toHaveText(/^Enviar outra vez \((60|59|58) s\)$/);
   expect(await page.evaluate(() => globalThis.__supabaseFalso.otp)).toEqual([
     { email: 'alguem@exemplo.pt', options: { shouldCreateUser: true } },
   ]);
@@ -101,6 +120,8 @@ test('demonstração abre em novembro de 2026 com a navegação certa', async ({
     await expect(barra).toBeHidden();
     await expect(lateral.getByText('Ponto')).toBeVisible();
   }
+  // Fica claro que são dados de exemplo, no telemóvel e no computador.
+  await expect(page.getByText('Dados de exemplo').filter({ visible: true })).toHaveCount(1);
   const nav = ehIphone(info) ? barra : lateral;
   await expect(nav.getByRole('link', { name: 'Mês' })).toHaveAttribute('aria-current', 'page');
 
@@ -171,7 +192,47 @@ test('indicador discreto de alterações por enviar e de erro', async ({ page })
   });
   await expect(estadoSync).toContainText('Há uma alteração que não foi enviada');
   await page.getByText('Há uma alteração que não foi enviada').click();
-  await expect(page.getByText('nota inexistente')).toBeVisible();
+  await expect(page.getByText('Falta no servidor um registo de que esta alteração depende.')).toBeVisible();
+  await expect(page.getByText('Detalhe técnico: nota inexistente')).toBeVisible();
+});
+
+test('leitura recusada pelo servidor fica à vista, em português', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await comErroNasLeituras(page, { message: 'permission denied for table anos', code: '42501' });
+  await page.goto('/');
+  const estadoSync = page.getByRole('status');
+  await expect(estadoSync).toContainText('Não foi possível atualizar os dados');
+  await page.getByText('Não foi possível atualizar os dados').click();
+  await expect(page.getByText('O servidor não deu permissão para esta operação.')).toBeVisible();
+  await expect(page.getByText('Detalhe técnico: permission denied for table anos')).toBeVisible();
+});
+
+test('sessão expirada volta ao ecrã de entrada', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await comErroNasLeituras(page, { message: 'JWT expired', code: 'PGRST301' });
+  await page.goto('/');
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).toBeNull();
+});
+
+test('sem rede não é erro: só conta as alterações por enviar', async ({ page, context }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await context.setOffline(true);
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    await estado.sincronizar();
+    // O supabase-js devolve as falhas de rede como TypeError embrulhado.
+    estado.sync.sincronizar = async () => ({ enviadas: 0, falhadas: 1, erro: Object.assign(new Error('TypeError: Failed to fetch'), { causa: new TypeError('Failed to fetch') }) });
+    await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-23', tipo: 'ferias' } });
+    await estado.sincronizar();
+  });
+  await expect(page.getByRole('status')).toHaveText('1 alteração por enviar');
+  await context.setOffline(false);
 });
 
 test('folha: em baixo no telemóvel, à direita no computador; Esc fecha', async ({ page }, info) => {

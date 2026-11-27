@@ -40,7 +40,9 @@ export const estado = {
     let r = await estado.sync.sincronizar();
     // Um pedido feito a meio de outra sincronização junta-se a ela; o que entrou na fila entretanto vai agora.
     if (!r.falhadas && estado.sync.pendentes() > 0) r = await estado.sync.sincronizar();
-    erroSync = r.falhadas && r.erro && !erroDeRede(r.erro) ? r.erro : null;
+    if (r.erro && erroDeSessao(r.erro) && !demo) { await sairParaEntrar(); return r; }
+    // Erros de rede não são erros: o contador de pendentes chega. O resto fica à vista.
+    erroSync = r.erro && !erroDeRede(r.erro) ? { erro: r.erro, envio: r.falhadas > 0 } : null;
     mostrarSync();
     return r;
   },
@@ -58,11 +60,14 @@ function guardarConfig(c) {
 }
 
 // Lê #config=<base64 de {url, chave}>, guarda e limpa a barra de endereço. Devolve um erro, se houver.
+// A chave sai da barra de endereço antes de qualquer outra coisa, mesmo que o fragmento venha estragado.
 function configDoFragmento() {
   if (!location.hash.startsWith('#config=')) return '';
-  const b64 = decodeURIComponent(location.hash.slice('#config='.length)).replace(/-/g, '+').replace(/_/g, '/');
+  const bruto = location.hash.slice('#config='.length);
   history.replaceState(null, '', location.pathname + location.search);
+  if (demo) return '';
   try {
+    const b64 = decodeURIComponent(bruto).replace(/-/g, '+').replace(/_/g, '/');
     const texto = new TextDecoder().decode(Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0)));
     const c = configValida(JSON.parse(texto));
     if (!c) throw new Error('inválida');
@@ -78,13 +83,14 @@ function configDoFragmento() {
 const raiz = document.getElementById('app');
 
 async function arrancar() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  registarServiceWorker();
+  const erroFragmento = configDoFragmento();
 
   if (demo) {
     estado.local = await abrir(BASE_DEMO);
     estado.remoto = criarDemo();
   } else {
-    let erroConfig = configDoFragmento();
+    let erroConfig = erroFragmento;
     for (;;) {
       let config = configValida(lerJson(CONFIG));
       if (!config) {
@@ -126,6 +132,28 @@ async function arrancar() {
   addEventListener('online', () => estado.sincronizar());
 }
 
+// Service worker. Quando uma versão nova toma conta da página, recarrega uma vez
+// (só se já havia uma versão antes: na primeira visita não é preciso).
+function registarServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const tinha = Boolean(navigator.serviceWorker.controller);
+  let recarregou = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!tinha || recarregou) return;
+    recarregou = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Sessão expirada ou inválida: termina a sessão e volta ao ecrã de entrada.
+// As alterações por enviar ficam na fila do aparelho e seguem depois de entrar.
+async function sairParaEntrar() {
+  try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+  localStorage.removeItem(SESSAO);
+  location.reload();
+}
+
 // ---------- Shell e navegação ----------
 
 const SECOES = [
@@ -149,6 +177,7 @@ function montarShell() {
   raiz.innerHTML = `<div class="app">
     <nav class="lateral" aria-label="Secções"><div class="marca">Ponto${demo ? '<small>Dados de exemplo</small>' : ''}</div>${links}</nav>
     <main class="principal">
+      ${demo ? '<p class="etiqueta-demo">Dados de exemplo</p>' : ''}
       <div class="sync" role="status"></div>
       <div class="conteudo"></div>
     </main>
@@ -216,22 +245,57 @@ function porFazer(el, _params, secao) {
 
 // ---------- Estado da sincronização ----------
 
+const causa = (erro) => erro?.causa ?? erro;
+const textoDe = (erro) => String(causa(erro)?.message ?? erro?.message ?? erro ?? '');
+
+// Sem rede: o fetch falha com TypeError ("Failed to fetch" no Chrome, "Load failed" no Safari,
+// "NetworkError…" no Firefox); o supabase-js embrulha-o em AuthRetryableFetchError ou numa mensagem.
 function erroDeRede(erro) {
   if (globalThis.navigator?.onLine === false) return true;
-  return /failed to fetch|networkerror|network request failed|load failed|fetch/i.test(String(erro?.message ?? erro));
+  const nome = causa(erro)?.name ?? erro?.name;
+  if (nome === 'TypeError' || nome === 'AuthRetryableFetchError') return true;
+  return /failed to fetch|networkerror|load failed|network request failed/i.test(textoDe(erro));
+}
+
+// Sessão expirada ou inválida (PostgREST devolve 401 / PGRST301 / "JWT expired").
+function erroDeSessao(erro) {
+  const c = causa(erro);
+  if (c?.status === 401 || c?.statusCode === 401 || String(c?.statusCode) === '401') return true;
+  if (c?.code === 'PGRST301' || c?.code === 'PGRST302') return true;
+  return /jwt (expired|malformed)|invalid jwt|invalid refresh token|refresh token not found/i.test(textoDe(erro));
+}
+
+// Erros conhecidos do servidor em português; a mensagem original fica como detalhe técnico.
+export function explicarErro(erro, envio) {
+  const c = causa(erro);
+  const m = textoDe(erro);
+  const code = String(c?.code ?? '');
+  const status = Number(c?.status ?? c?.statusCode ?? 0);
+  if (code === '42501' || status === 403 || /permission denied|row-level security/i.test(m)) return 'O servidor não deu permissão para esta operação.';
+  if (code === '23505' || /duplicate key/i.test(m)) return 'O servidor já tem um registo igual.';
+  if (code === '23503' || /foreign key|nota inexistente/i.test(m)) return 'Falta no servidor um registo de que esta alteração depende.';
+  if (code === '23514' || code === '22P02' || /check constraint|invalid input/i.test(m)) return 'O servidor recusou um dos valores desta alteração.';
+  if (status === 413 || /maximum allowed size|too large/i.test(m)) return 'O ficheiro é demasiado grande para o servidor.';
+  if (/sem ficheiro no aparelho/i.test(m)) return 'O ficheiro deste anexo já não está neste aparelho.';
+  if (status >= 500 || /^5\d\d$/.test(code)) return 'O servidor teve um problema. Tente mais tarde.';
+  return envio ? 'O servidor recusou a alteração.' : 'O servidor não respondeu como esperado.';
 }
 
 let ultimoSync = '';
 function mostrarSync() {
   if (!zonaSync || !estado.sync) return;
   const n = estado.sync.pendentes();
-  const detalhe = erroSync ? `${erroSync.message ?? erroSync}${n > 1 ? ` · ${n} alterações à espera` : ''}` : '';
-  const chave = `${n}|${detalhe}`;
+  const titulo = erroSync ? (erroSync.envio ? 'Há uma alteração que não foi enviada' : 'Não foi possível atualizar os dados') : '';
+  const texto = erroSync ? explicarErro(erroSync.erro, erroSync.envio) + (n > 1 ? ` ${n} alterações à espera.` : '') : '';
+  const tecnico = erroSync ? textoDe(erroSync.erro) : '';
+  const chave = `${n}|${titulo}|${texto}|${tecnico}`;
   if (chave === ultimoSync) return; // não fecha o detalhe aberto a cada mudança
   ultimoSync = chave;
   if (erroSync) {
-    zonaSync.innerHTML = '<details><summary>Há uma alteração que não foi enviada</summary><p></p></details>';
-    zonaSync.querySelector('p').textContent = detalhe;
+    zonaSync.innerHTML = '<details><summary></summary><p></p><p class="tecnico"></p></details>';
+    zonaSync.querySelector('summary').textContent = titulo;
+    zonaSync.querySelector('p').textContent = texto;
+    zonaSync.querySelector('.tecnico').textContent = `Detalhe técnico: ${tecnico}`;
   } else if (n > 0) {
     zonaSync.innerHTML = `<span class="pendentes">${n === 1 ? '1 alteração por enviar' : `${n} alterações por enviar`}</span>`;
   } else {
