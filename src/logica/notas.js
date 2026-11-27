@@ -88,8 +88,8 @@ function dataHoraLisboa(iso) {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
 }
 
-// Texto escrito à mão que comece por = + - @ seria lido pelo Excel como fórmula.
-const semFormula = (s) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
+// Texto escrito à mão que comece por = ou @ seria lido pelo Excel como fórmula.
+const semFormula = (s) => (/^[=@]/.test(s) ? `'${s}` : s);
 
 function celula(valor) {
   const s = valor == null ? '' : String(valor);

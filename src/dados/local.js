@@ -76,8 +76,10 @@ export async function abrir(nome = 'ponto') {
       for (const l of linhas) t.objectStore(tabela).delete(chaveIdb(tabela, l));
     }),
     // Grava a linha e põe a op na fila na mesma transação: ou ficam as duas, ou nenhuma.
-    registar: (op) => emTransacao([op.tabela, 'fila'], 'readwrite', (t) => {
+    // Com ficheiro (anexos), também o ficheiro entra na mesma transação.
+    registar: (op, ficheiro = null) => emTransacao(ficheiro ? [op.tabela, 'fila', 'ficheiros'] : [op.tabela, 'fila'], 'readwrite', (t) => {
       aplicarNaLoja(t, op);
+      if (ficheiro) t.objectStore('ficheiros').put(ficheiro, op.linha.id);
       t.objectStore('fila').add(op);
     }),
     fila: async () => (await emTransacao('fila', 'readonly', (t) => t.objectStore('fila').getAll()))

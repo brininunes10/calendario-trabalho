@@ -94,10 +94,11 @@ export function criarDemo({ vazio = false } = {}) {
         linhas.set(k, linha);
         return;
       }
-      if (tipo === 'delete') { linhas.delete(k); return; }
-      if (tipo !== 'upsert') throw new Error(`${tabela}: use upsert ou delete`);
+      if (tipo !== 'upsert' && tipo !== 'delete') throw new Error(`${tabela}: use upsert ou delete`);
       const existente = linhas.get(k);
-      if (existente && maisRecente(existente.atualizado_em, linha.atualizado_em)) return;
+      const hora = tipo === 'delete' ? op.criada_no_aparelho : linha.atualizado_em;
+      if (existente && maisRecente(existente.atualizado_em, hora)) return;
+      if (tipo === 'delete') { linhas.delete(k); return; }
       linhas.set(k, { ...existente, ...linha });
     },
 

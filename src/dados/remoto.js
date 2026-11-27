@@ -62,17 +62,19 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
         return falhou(error);
       }
       if (!EDITAVEIS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);
-      if (tipo === 'delete') {
-        const { error } = await cliente.from(tabela).delete().match(chaveDe(tabela, linha));
-        return falhou(error);
-      }
-      if (tipo !== 'upsert') throw new Error(`${tabela}: use upsert ou delete`);
+      if (tipo !== 'upsert' && tipo !== 'delete') throw new Error(`${tabela}: use upsert ou delete`);
       // Ganha a alteração mais recente: se o servidor já tem uma mais nova, fica a dele.
+      // Num delete, a hora da alteração é a da op.
       let q = cliente.from(tabela).select('atualizado_em');
       for (const [c, v] of Object.entries(chaveDe(tabela, linha))) q = q.eq(c, v);
       const { data: existente, error: e1 } = await q.maybeSingle();
       falhou(e1);
-      if (existente && maisRecente(existente.atualizado_em, linha.atualizado_em)) return;
+      const hora = tipo === 'delete' ? op.criada_no_aparelho : linha.atualizado_em;
+      if (existente && maisRecente(existente.atualizado_em, hora)) return;
+      if (tipo === 'delete') {
+        const { error } = await cliente.from(tabela).delete().match(chaveDe(tabela, linha));
+        return falhou(error);
+      }
       const enviar = Object.fromEntries(Object.entries(linha).filter(([k]) => k !== 'user_id'));
       const { error } = await cliente.from(tabela).upsert(enviar, { onConflict: CONFLITO[tabela] });
       return falhou(error);

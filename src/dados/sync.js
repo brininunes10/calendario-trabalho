@@ -32,14 +32,23 @@ export function criarSync(local, remoto) {
     validar(op);
     const quando = op.criada_no_aparelho ?? agoraIso();
     const linha = { ...op.linha };
-    if (op.tipo === 'upsert' && !linha.atualizado_em) linha.atualizado_em = quando;
+    // Sempre a hora desta alteração: uma linha copiada ({...linha, campo}) traz a hora antiga
+    // e perderia contra o servidor. Para fixar a hora, passa-se op.criada_no_aparelho.
+    if (op.tipo === 'upsert') linha.atualizado_em = quando;
     if (op.tipo === 'insert') {
       const campo = op.tabela === 'anexos' ? 'criado_no_aparelho' : 'criada_no_aparelho';
       if (!linha[campo]) linha[campo] = quando;
     }
     const completa = { tabela: op.tabela, tipo: op.tipo, linha, id_local: op.id_local ?? novoId(), criada_no_aparelho: quando };
+    const ficheiro = op.ficheiro ?? null;
+    if (ficheiro && op.tabela !== 'anexos') throw new Error('só os anexos levam ficheiro');
     await pronto;
-    await local.registar(completa);
+    // Um anexo sem ficheiro no aparelho ficaria partido para sempre: recusa-se já.
+    if (op.tabela === 'anexos' && !ficheiro && !(await local.lerFicheiro(linha.id))) {
+      throw new Error(`anexo ${linha.id} sem ficheiro`);
+    }
+    // Linha, ficheiro e fila na mesma transação: ou fica tudo, ou nada.
+    await local.registar(completa, ficheiro);
     await contar();
   }
 
@@ -51,7 +60,9 @@ export function criarSync(local, remoto) {
         // O ficheiro vai antes da linha do anexo (a linha aponta para ele).
         if (op.tabela === 'anexos') {
           const blob = await local.lerFicheiro(op.linha.id);
-          if (blob) await remoto.enviarFicheiro(op.linha.caminho, blob);
+          // Sem ficheiro não se envia a linha: fica na fila e a sincronização pára aqui.
+          if (!blob) throw new Error(`anexo ${op.linha.id} sem ficheiro no aparelho`);
+          await remoto.enviarFicheiro(op.linha.caminho, blob);
         }
         await remoto.enviar(op);
         await local.tirarDaFila(op.id_local);

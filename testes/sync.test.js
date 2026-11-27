@@ -41,7 +41,10 @@ function comRede(remoto) {
   return r;
 }
 
-const dia = (data, tipo, atualizado_em) => ({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo, atualizado_em } });
+// A hora da alteração vem da op (criada_no_aparelho); a da linha só conta quando vai direto ao servidor.
+const dia = (data, tipo, atualizado_em) => ({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo, atualizado_em }, criada_no_aparelho: atualizado_em });
+const apagarDia = (data, criada_no_aparelho) => ({ tabela: 'dias', tipo: 'delete', linha: { data }, criada_no_aparelho });
+const anexo = (id) => ({ tabela: 'anexos', tipo: 'insert', linha: { id, nota_id: 'n1', versao_id: 'v1', caminho: `u/${id}-x.svg`, nome: 'x.svg', tipo_mime: 'image/svg+xml', tamanho: 6 } });
 
 test('aplicar grava logo e fica pendente', async () => {
   const local = await nova();
@@ -250,4 +253,76 @@ test('remoto: dia mais antigo não substitui o do servidor', async () => {
   expect(f.log.some((l) => l[1] === 'upsert')).toBe(false);
   await r.enviar(dia('2026-11-05', 'falta', '2026-11-05T12:00:00.000Z'));
   expect(f.log.at(-1)).toEqual(['dias', 'upsert', { data: '2026-11-05', tipo: 'falta', atualizado_em: '2026-11-05T12:00:00.000Z' }, { onConflict: 'user_id,data' }]);
+});
+
+test('editar uma cópia da linha ({...linha}) leva a hora da edição e ganha', async () => {
+  const servidor = criarDemo({ vazio: true });
+  const remoto = comRede(servidor);
+  const local = await nova();
+  const sync = criarSync(local, remoto);
+  remoto.semRede = true;
+  await sync.aplicar(dia('2026-11-05', 'trabalho', '2026-11-05T10:00:00.000Z'));
+  // Outro aparelho grava às 11h; aqui edita-se às 12h a partir da linha antiga (hora das 10h).
+  await servidor.enviar(dia('2026-11-05', 'ferias', '2026-11-05T11:00:00.000Z'));
+  const [antiga] = await local.ler('dias');
+  await sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { ...antiga, tipo: 'falta' }, criada_no_aparelho: '2026-11-05T12:00:00.000Z' });
+  expect((await local.ler('dias'))[0].atualizado_em).toBe('2026-11-05T12:00:00.000Z');
+  remoto.semRede = false;
+  await sync.sincronizar();
+  expect((await local.ler('dias'))[0].tipo).toBe('falta');
+  expect((await servidor.puxar(null)).tabelas.dias[0]).toMatchObject({ tipo: 'falta', atualizado_em: '2026-11-05T12:00:00.000Z' });
+  // Sem hora na op, usa a de agora (nunca a da linha copiada).
+  await sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { ...antiga, tipo: 'ferias' } });
+  expect(Date.parse((await local.ler('dias'))[0].atualizado_em)).toBeGreaterThan(Date.parse('2026-11-05T12:00:00.000Z'));
+});
+
+test('anexo: ficheiro, linha e fila gravados juntos', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await sync.aplicar({ ...anexo('a2'), ficheiro: new Blob(['<svg/>'], { type: 'image/svg+xml' }) });
+  expect(await (await local.lerFicheiro('a2')).text()).toBe('<svg/>');
+  const [op] = await local.fila();
+  expect(op.ficheiro).toBeUndefined();
+  await sync.sincronizar();
+  expect(remoto.chamadas.map((c) => c.slice(0, 2))).toEqual([['ficheiro', 'u/a2-x.svg'], ['enviar', 'anexos']]);
+});
+
+test('anexo sem ficheiro: recusado ao gravar e trava a fila ao enviar', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await expect(sync.aplicar(anexo('a3'))).rejects.toThrow(/sem ficheiro/);
+  expect(sync.pendentes()).toBe(0);
+  // Se mesmo assim chegar à fila sem ficheiro, não se envia a linha nem se tira da fila.
+  await local.porNaFila({ ...anexo('a3'), id_local: 'x1', criada_no_aparelho: '2026-11-05T10:00:00.000Z' });
+  await local.porNaFila({ ...dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'), id_local: 'x2' });
+  const r = await sync.sincronizar();
+  expect(r).toMatchObject({ enviadas: 0, falhadas: 2 });
+  expect(r.erro.message).toMatch(/sem ficheiro/);
+  expect(remoto.chamadas).toEqual([]);
+  expect((await local.fila()).map((o) => o.id_local)).toEqual(['x1', 'x2']);
+});
+
+test('apagar um dia mais antigo que o do servidor não apaga', async () => {
+  const servidor = criarDemo({ vazio: true });
+  await servidor.enviar(dia('2026-11-05', 'ferias', '2026-11-05T11:00:00.000Z'));
+  const local = await nova();
+  const sync = criarSync(local, servidor);
+  await sync.aplicar(apagarDia('2026-11-05', '2026-11-05T10:00:00.000Z'));
+  await sync.sincronizar();
+  expect((await servidor.puxar(null)).tabelas.dias).toHaveLength(1);
+  expect((await local.ler('dias'))[0].tipo).toBe('ferias');
+  await sync.aplicar(apagarDia('2026-11-05', '2026-11-05T12:00:00.000Z'));
+  await sync.sincronizar();
+  expect((await servidor.puxar(null)).tabelas.dias).toEqual([]);
+});
+
+test('remoto: delete só se for mais recente que o servidor', async () => {
+  const f = clienteFalso({ existente: { atualizado_em: '2026-11-05T11:00:00+00:00' } });
+  const r = await criarRemoto({ url: 'u', chave: 'k', createClient: f.createClient });
+  await r.enviar(apagarDia('2026-11-05', '2026-11-05T10:00:00.000Z'));
+  expect(f.log.some((l) => l[1] === 'delete')).toBe(false);
+  await r.enviar(apagarDia('2026-11-05', '2026-11-05T12:00:00.000Z'));
+  expect(f.log.slice(-2)).toEqual([['dias', 'delete'], ['dias', 'match', { data: '2026-11-05' }]]);
 });

@@ -72,5 +72,7 @@ test('CSV com BOM, ; e aspas', () => expect(notasCsv([{data:'2026-11-05', tipo:'
 test('CSV: hora de Lisboa no verão, horas do servidor e fórmulas desligadas', () => {
   const csv = notasCsv([{ data: '2026-07-01', tipo: 'indicacao_chefia', hora_entrada: '09:15:00', hora_saida: null, pessoa: null, texto: '=SOMA(A1)', versoes: 1, criada_em: '2026-07-01T23:30:00+00:00' }]);
   expect(csv.split('\r\n')[1]).toBe("2026-07-01;Indicação da chefia;09:15;;;'=SOMA(A1);1;02/07/2026 00:30");
+  const outros = notasCsv([{ data: '2026-07-01', tipo: 'outro', pessoa: '@chefia', texto: '-15 min; +351 900', versoes: 1, criada_em: null }]);
+  expect(outros.split('\r\n')[1]).toBe(`2026-07-01;Outro;;;'@chefia;"-15 min; +351 900";1;`);
   expect(notasCsv([])).toBe('﻿Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em\r\n');
 });
