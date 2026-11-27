@@ -133,6 +133,11 @@ create table if not exists public.anexos (
   check (split_part(caminho, '/', 1) = user_id::text)
 );
 
+-- Índices para as chaves estrangeiras (sugestão do verificador do Supabase).
+create index if not exists nota_versoes_nota_user_idx on public.nota_versoes (nota_id, user_id);
+create index if not exists anexos_nota_user_idx on public.anexos (nota_id, user_id);
+create index if not exists anexos_versao_nota_user_idx on public.anexos (versao_id, nota_id, user_id);
+
 -- ---------------------------------------------------------------------------
 -- Triggers: hora do servidor e número da versão
 -- ---------------------------------------------------------------------------
@@ -202,9 +207,9 @@ begin
     execute format('drop policy if exists inserir on public.%I', t);
     execute format('drop policy if exists alterar on public.%I', t);
     execute format('drop policy if exists apagar on public.%I', t);
-    execute format('create policy ler on public.%I for select to authenticated using (user_id = auth.uid())', t);
-    execute format('create policy inserir on public.%I for insert to authenticated with check (user_id = auth.uid())', t);
-    execute format('create policy alterar on public.%I for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
+    execute format('create policy ler on public.%I for select to authenticated using (user_id = (select auth.uid()))', t);
+    execute format('create policy inserir on public.%I for insert to authenticated with check (user_id = (select auth.uid()))', t);
+    execute format('create policy alterar on public.%I for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);
   end loop;
 
   -- Só inserção: ler e inserir as próprias linhas. Sem UPDATE, DELETE nem TRUNCATE.
@@ -215,8 +220,8 @@ begin
     execute format('grant select, insert on public.%I to authenticated', t);
     execute format('drop policy if exists ler on public.%I', t);
     execute format('drop policy if exists inserir on public.%I', t);
-    execute format('create policy ler on public.%I for select to authenticated using (user_id = auth.uid())', t);
-    execute format('create policy inserir on public.%I for insert to authenticated with check (user_id = auth.uid())', t);
+    execute format('create policy ler on public.%I for select to authenticated using (user_id = (select auth.uid()))', t);
+    execute format('create policy inserir on public.%I for insert to authenticated with check (user_id = (select auth.uid()))', t);
   end loop;
 end $$;
 
@@ -230,8 +235,8 @@ insert into storage.buckets (id, name, public) values ('anexos', 'anexos', false
 
 drop policy if exists ponto_anexos_inserir on storage.objects;
 create policy ponto_anexos_inserir on storage.objects for insert to authenticated
-  with check (bucket_id = 'anexos' and (storage.foldername(name))[1] = auth.uid()::text);
+  with check (bucket_id = 'anexos' and (storage.foldername(name))[1] = (select auth.uid())::text);
 
 drop policy if exists ponto_anexos_ler on storage.objects;
 create policy ponto_anexos_ler on storage.objects for select to authenticated
-  using (bucket_id = 'anexos' and (storage.foldername(name))[1] = auth.uid()::text);
+  using (bucket_id = 'anexos' and (storage.foldername(name))[1] = (select auth.uid())::text);
