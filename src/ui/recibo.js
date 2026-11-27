@@ -2,8 +2,8 @@
 
 import { estado } from '../app.js';
 import { caminhoAnexo } from '../dados/local.js';
-import { nomeMes, paraCent } from '../logica/formato.js';
-import { abrirFolha } from './folha.js';
+import { nomeMes, paraCent, euros, MAX_VALOR_CENT } from '../logica/formato.js';
+import { abrirFolha, retrato } from './folha.js';
 import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
 
@@ -25,7 +25,7 @@ export async function abrirRecibo(ano, mes) {
     <div class="campo">
       <label for="recibo-valor">Valor (opcional)</label>
       <input id="recibo-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${valorEscrito(atual?.valor_cent)}">
-      <span class="ajuda">O subsídio de alimentação que vem no recibo. Sem valor, conta dias pagos × valor diário.</span>
+      <span class="ajuda">O subsídio de alimentação indicado no recibo. Se ficar vazio, conta-se dias pagos × valor diário.</span>
     </div>
     <div class="campo">
       <label for="recibo-anexo">Anexo (opcional)</label>
@@ -36,7 +36,9 @@ export async function abrirRecibo(ano, mes) {
     <button type="submit" class="botao">Guardar</button>`;
 
   const alerta = form.querySelector('.alerta');
+  let inicial = retrato(form);
   const folha = abrirFolha(form, {
+    sujo: () => retrato(form) !== inicial,
     titulo: `Recibo de ${nomeMes(mes)} de ${ano}`,
     // O resumo foi redesenhado entretanto: o foco volta ao botão do recibo.
     devolverFoco: () => document.querySelector('.resumo .botao-recibo')?.focus({ preventScroll: true }),
@@ -55,6 +57,11 @@ export async function abrirRecibo(ano, mes) {
     const valor = paraCent(form.valor.value);
     if (Number.isNaN(valor)) {
       alerta.textContent = 'Escreva o valor em euros, por exemplo 132,00.';
+      form.valor.focus();
+      return;
+    }
+    if (valor > MAX_VALOR_CENT) {
+      alerta.textContent = `Escreva um valor até ${euros(MAX_VALOR_CENT)}.`;
       form.valor.focus();
       return;
     }
@@ -109,8 +116,9 @@ export async function abrirRecibo(ano, mes) {
         await estado.sync.aplicar(opAnexo);
       } catch (erro) {
         console.error(erro);
-        alerta.textContent = 'Recibo guardado; o anexo não ficou guardado.';
+        alerta.textContent = 'O recibo ficou guardado, mas o anexo não. Junte-o outra vez.';
         form.anexo.value = '';
+        inicial = retrato(form); // o recibo ficou guardado: só falta o anexo
         ocupado(false);
         estado.sincronizar();
         return;

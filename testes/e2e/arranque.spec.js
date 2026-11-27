@@ -33,7 +33,7 @@ test('sem configuração pede o endereço e a chave do Supabase', async ({ page 
   await page.getByLabel('Endereço').fill(CONFIG.url);
   await page.getByLabel('Chave').fill(CONFIG.chave);
   await page.getByRole('button', { name: 'Ligar' }).click();
-  await expect(page.getByLabel('Email')).toBeVisible();
+  await expect(page.getByLabel('E-mail')).toBeVisible();
   expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
 });
 
@@ -48,7 +48,7 @@ test('endereço que não é https fica recusado', async ({ page }) => {
 
 test('a ligação de configuração guarda os valores e limpa o fragmento', async ({ page }) => {
   await page.goto(`/#config=${configB64()}`);
-  await expect(page.getByLabel('Email')).toBeVisible();
+  await expect(page.getByLabel('E-mail')).toBeVisible();
   expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
   expect(await page.evaluate(() => location.hash)).toBe('');
   expect(page.url()).not.toContain('config');
@@ -71,7 +71,7 @@ test('na demonstração o #config= também sai da barra de endereço', async ({ 
 test('entrar com email e palavra-passe', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
-  const email = page.getByLabel('Email');
+  const email = page.getByLabel('E-mail');
   const senha = page.getByLabel('Palavra-passe', { exact: true });
   await expect(email).toHaveAttribute('type', 'email');
   await expect(email).toHaveAttribute('autocomplete', 'username');
@@ -97,7 +97,9 @@ test('entrar com email e palavra-passe', async ({ page }) => {
   await email.fill('alguem@exemplo.pt');
   await senha.fill('errada');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Email ou palavra-passe errados.');
+  await expect(page.getByRole('alert')).toHaveText('E-mail ou palavra-passe errados.');
+  // O foco volta à palavra-passe (o botão esteve desativado durante o pedido).
+  await expect(senha).toBeFocused();
 
   await senha.fill('por-confirmar');
   await page.getByRole('button', { name: 'Entrar' }).click();
@@ -120,7 +122,7 @@ test('entrar com email e palavra-passe', async ({ page }) => {
 test('entrar com Enter no campo da palavra-passe', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
-  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await page.getByLabel('E-mail').fill('alguem@exemplo.pt');
   await page.getByLabel('Palavra-passe', { exact: true }).fill('certa');
   await page.getByLabel('Palavra-passe', { exact: true }).press('Enter');
   await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
@@ -129,7 +131,7 @@ test('entrar com Enter no campo da palavra-passe', async ({ page }) => {
 test('entrar sem rede ou com limite de pedidos mostra a mensagem certa', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
-  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await page.getByLabel('E-mail').fill('alguem@exemplo.pt');
   await page.getByLabel('Palavra-passe', { exact: true }).fill('sem-rede');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('alert')).toHaveText('Sem ligação. Tente outra vez quando tiver rede.');
@@ -143,8 +145,8 @@ test('entrar com campos vazios pede os dois', async ({ page }) => {
   await comConfig(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('alert')).toContainText('email');
-  await page.getByLabel('Email').fill('alguem@exemplo.pt');
+  await expect(page.getByRole('alert')).toContainText('e-mail');
+  await page.getByLabel('E-mail').fill('alguem@exemplo.pt');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('alert')).toContainText('palavra-passe');
 });
@@ -236,8 +238,19 @@ test('indicador discreto de alterações por enviar e de erro', async ({ page })
   });
   await expect(estadoSync).toContainText('Há uma alteração que não foi enviada');
   await page.getByText('Há uma alteração que não foi enviada').click();
-  await expect(page.getByText('Falta no servidor um registo de que esta alteração depende.')).toBeVisible();
+  await expect(page.getByText('Esta alteração depende de um registo que o servidor não tem.')).toBeVisible();
   await expect(page.getByText('Detalhe técnico: nota inexistente')).toBeVisible();
+
+  // Há saída: tentar outra vez, ou descartar só essa alteração (com confirmação).
+  await expect(page.getByRole('button', { name: 'Tentar outra vez' })).toBeVisible();
+  await page.getByRole('button', { name: 'Descartar esta alteração' }).click();
+  await expect(page.getByText('Descartar a versão da nota de 27 de novembro de 2026? A alteração perde-se e fica o que está no servidor.')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('button', { name: 'Descartar esta alteração' })).toBeFocused();
+  await page.getByRole('button', { name: 'Descartar esta alteração' }).click();
+  await page.getByRole('button', { name: 'Sim, descartar' }).click();
+  await expect(estadoSync).toHaveText('');
+  expect(await page.evaluate(async () => (await import('/src/app.js')).estado.local.fila())).toEqual([]);
 });
 
 test('leitura recusada pelo servidor fica à vista, em português', async ({ page }) => {
@@ -257,7 +270,7 @@ test('sessão expirada volta ao ecrã de entrada', async ({ page }) => {
   await comSessao(page);
   await comErroNasLeituras(page, { message: 'JWT expired', code: 'PGRST301' });
   await page.goto('/');
-  await expect(page.getByLabel('Email')).toBeVisible();
+  await expect(page.getByLabel('E-mail')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).toBeNull();
 });
 

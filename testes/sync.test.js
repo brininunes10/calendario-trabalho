@@ -451,3 +451,50 @@ test('linha criada durante a leitura do servidor não é apagada', async () => {
   await sync.sincronizar();
   expect((await base.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
 });
+
+test('números fora do int do Postgres nunca entram na fila', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.pronto;
+  const pag = (valor_cent) => ({ tabela: 'pagamentos', tipo: 'upsert', linha: { id: 'p1', data: '2026-11-05', descricao: '', dias: 1, valor_cent, licenca_id: null } });
+  await expect(sync.aplicar(pag(99999999999))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(2 ** 31))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(12.5))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(Number.NaN))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicarVarias([dia('2026-11-04', 'ferias'), pag(2 ** 31)])).rejects.toThrow(/fora do intervalo/);
+  expect(await local.fila()).toEqual([]);
+  expect(await local.ler('dias')).toEqual([]);
+  await sync.aplicar(pag(2 ** 31 - 1));
+  expect(sync.pendentes()).toBe(1);
+});
+
+test('erro ao enviar diz qual foi a alteração; descartar tira-a da fila e da cópia local', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  await sync.aplicar(dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'));
+  const enviar = remoto.enviar;
+  remoto.enviar = async (op) => { if (op.linha.data === '2026-11-05') throw new Error('recusado'); return enviar(op); };
+  const r = await sync.sincronizar();
+  expect(r).toMatchObject({ enviadas: 0, falhadas: 2 });
+  expect(r.op.linha.data).toBe('2026-11-05');
+  await sync.descartar(r.op.id_local);
+  expect(sync.pendentes()).toBe(1);
+  expect((await local.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 1, falhadas: 0 });
+  // Uma op que já não está na fila: nada acontece.
+  await sync.descartar('nao-existe');
+  expect(sync.pendentes()).toBe(0);
+});
+
+test('descartar uma alteração deixa a linha local quando outra na fila é da mesma chave', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  await sync.aplicar(dia('2026-11-05', 'falta', '2026-11-05T11:00:00.000Z'));
+  const [primeira] = await local.fila();
+  await sync.descartar(primeira.id_local);
+  expect(sync.pendentes()).toBe(1);
+  expect((await local.ler('dias'))[0].tipo).toBe('falta');
+});

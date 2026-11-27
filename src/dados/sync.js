@@ -11,8 +11,21 @@ const novoId = () => globalThis.crypto.randomUUID();
 // Hora como hora (o servidor devolve '+00:00', o aparelho 'Z' com milésimos).
 export const maisRecente = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
 
+// Todas as colunas numéricas do servidor são int: um número decimal ou acima de 2 147 483 647
+// seria recusado (22003) e a alteração ficava presa na fila. Recusa-se já, antes de gravar.
+const INT_MIN = -(2 ** 31);
+const INT_MAX = 2 ** 31 - 1;
+function numerosValidos(linha) {
+  for (const [campo, v] of Object.entries(linha ?? {})) {
+    if (typeof v === 'number' && !(Number.isInteger(v) && v >= INT_MIN && v <= INT_MAX)) {
+      throw new Error(`${campo}: valor fora do intervalo (${v})`);
+    }
+  }
+}
+
 function validar(op) {
   if (!TABELAS.includes(op.tabela)) throw new Error(`tabela desconhecida: ${op.tabela}`);
+  numerosValidos(op.linha);
   if (SO_INSERCAO.includes(op.tabela) && op.tipo !== 'insert') {
     throw new Error(`${op.tabela}: só se acrescentam linhas, nunca se alteram nem apagam`);
   }
@@ -94,10 +107,25 @@ export function criarSync(local, remoto) {
         await contar();
       } catch (erro) {
         // Pára no primeiro erro: o resto espera, pela mesma ordem (pai antes dos filhos).
-        return { enviadas, falhadas: fila.length - enviadas, erro };
+        return { enviadas, falhadas: fila.length - enviadas, erro, op };
       }
     }
     return { enviadas, falhadas: 0 };
+  }
+
+  // Tira da fila uma alteração que o servidor recusa (escolha da pessoa). A linha sai também da
+  // cópia local, para a próxima leitura trazer a do servidor; fica se outra alteração na fila é
+  // da mesma linha. Primeiro sai a linha e só depois a op: se falhar a meio, a op continua na fila.
+  async function descartar(idLocal) {
+    await pronto;
+    const fila = await local.fila();
+    const op = fila.find((o) => o.id_local === idLocal);
+    if (!op) return;
+    const k = chaveDe(op.tabela, op.linha);
+    const outra = fila.some((o) => o !== op && o.tabela === op.tabela && chaveDe(o.tabela, o.linha) === k);
+    if (!outra) await local.apagar(op.tabela, [op.linha]);
+    await local.tirarDaFila(idLocal);
+    await contar();
   }
 
   // Junta o que veio do servidor, tabela a tabela. A decisão (o que está na fila fica como está;
@@ -145,6 +173,7 @@ export function criarSync(local, remoto) {
     pronto,
     aplicar,
     aplicarVarias,
+    descartar,
     // Uma de cada vez: um pedido enquanto outra corre espera pela mesma.
     sincronizar: () => (emCurso ??= correr().finally(() => { emCurso = null; })),
     pendentes: () => n,

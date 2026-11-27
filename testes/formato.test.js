@@ -19,3 +19,12 @@ test('valor escrito à mão em cêntimos', () => {
   expect(paraCent('-3')).toBeNaN();
   expect(paraCent('abc')).toBeNaN();
 });
+
+test('limites dos valores em euros cabem com folga no int do Postgres', async () => {
+  const { MAX_VALOR_DIARIO_CENT, MAX_VALOR_CENT, euros } = await import('../src/logica/formato.js');
+  expect(MAX_VALOR_DIARIO_CENT).toBe(100000);
+  expect(MAX_VALOR_CENT).toBe(100000000);
+  expect(MAX_VALOR_CENT).toBeLessThan(2 ** 31);
+  expect(euros(MAX_VALOR_DIARIO_CENT).replace(/\s/g, ' ')).toBe('1000,00 €');
+  expect(euros(MAX_VALOR_CENT).replace(/\s/g, ' ')).toBe('1 000 000,00 €');
+});

@@ -14,6 +14,7 @@ import { mostrarNotas } from './ui/notas.js';
 import { mostrarDefinicoes } from './ui/definicoes.js';
 import { mostrarLigar, mostrarEntrar, configValida } from './ui/entrar.js';
 import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
+import { dataLonga, nomeMes } from './logica/formato.js';
 
 const CONFIG = 'ponto-config';
 const SESSAO = 'ponto-sessao'; // a mesma chave que o remoto.js dá ao supabase-js
@@ -57,7 +58,7 @@ export const estado = {
     if (!r.falhadas && estado.sync.pendentes() > 0) r = await estado.sync.sincronizar();
     if (r.erro && erroDeSessao(r.erro) && !demo) { await sairParaEntrar(); return r; }
     // Erros de rede não são erros: o contador de pendentes chega. O resto fica à vista.
-    erroSync = r.erro && !erroDeRede(r.erro) ? { erro: r.erro, envio: r.falhadas > 0 } : null;
+    erroSync = r.erro && !erroDeRede(r.erro) ? { erro: r.erro, envio: r.falhadas > 0, op: r.falhadas > 0 ? r.op ?? null : null } : null;
     mostrarSync();
     return r;
   },
@@ -248,19 +249,25 @@ let anoVisto = null; // ano da última vista de ano
 
 function montarShell() {
   const links = SECOES.map(([id, nome]) => `<a href="#${id}" data-secao="${id}">${nome}</a>`).join('');
-  raiz.innerHTML = `<div class="app">
+  raiz.innerHTML = `<a class="saltar" href="#conteudo">Saltar para o conteúdo</a><div class="app">
     <nav class="lateral" aria-label="Secções"><div class="marca">Ponto${demo ? '<small>Dados de exemplo</small>' : ''}</div>${links}</nav>
     <main class="principal">
       ${demo ? '<p class="etiqueta-demo">Dados de exemplo</p>' : ''}
       <div class="sync" role="status"></div>
-      <div class="conteudo"></div>
+      <div class="conteudo" id="conteudo"></div>
     </main>
     <nav class="separadores" aria-label="Secções">${links}</nav>
   </div>`;
   principal = raiz.querySelector('.principal');
   conteudo = raiz.querySelector('.conteudo');
   zonaSync = raiz.querySelector('.sync');
+  zonaSync.addEventListener('click', acoesSync);
   raiz.addEventListener('click', (e) => {
+    if (e.target.closest('a.saltar')) {
+      e.preventDefault();
+      conteudo.querySelector('h1')?.focus();
+      return;
+    }
     const a = e.target.closest('a[data-secao]');
     if (!a) return;
     e.preventDefault();
@@ -336,12 +343,57 @@ export function explicarErro(erro, envio) {
   const status = Number(c?.status ?? c?.statusCode ?? 0);
   if (code === '42501' || status === 403 || /permission denied|row-level security/i.test(m)) return 'O servidor não deu permissão para esta operação.';
   if (code === '23505' || /duplicate key/i.test(m)) return 'O servidor já tem um registo igual.';
-  if (code === '23503' || /foreign key|nota inexistente/i.test(m)) return 'Falta no servidor um registo de que esta alteração depende.';
-  if (code === '23514' || code === '22P02' || /check constraint|invalid input/i.test(m)) return 'O servidor recusou um dos valores desta alteração.';
+  if (code === '23503' || /foreign key|nota inexistente/i.test(m)) return 'Esta alteração depende de um registo que o servidor não tem.';
+  if (code === '23514' || code === '22P02' || code === '22003' || /check constraint|invalid input|out of range/i.test(m)) return 'O servidor recusou um dos valores desta alteração.';
   if (status === 413 || /maximum allowed size|too large/i.test(m)) return 'O ficheiro é demasiado grande para o servidor.';
   if (/sem ficheiro no aparelho/i.test(m)) return 'O ficheiro deste anexo já não está neste aparelho.';
   if (status >= 500 || /^5\d\d$/.test(code)) return 'O servidor teve um problema. Tente mais tarde.';
   return envio ? 'O servidor recusou a alteração.' : 'O servidor não respondeu como esperado.';
+}
+
+const erroDoServidor = (erro) => {
+  const c = causa(erro);
+  return Number(c?.status ?? c?.statusCode ?? 0) >= 500 || /^5\d\d$/.test(String(c?.code ?? ''));
+};
+
+// O que se perde ao descartar uma alteração da fila, em palavras.
+export function descreverOp(op) {
+  const l = op.linha ?? {};
+  switch (op.tabela) {
+    case 'dias': return `a marcação de ${dataLonga(l.data)}`;
+    case 'anos': return `as definições de ${l.ano}`;
+    case 'recibos': return `o recibo de ${nomeMes(l.mes)} de ${l.ano}`;
+    case 'licencas': return l.inicio && l.fim ? `a licença de ${dataLonga(l.inicio)} a ${dataLonga(l.fim)}` : 'uma licença';
+    case 'pagamentos': return l.data ? `o pagamento de ${dataLonga(l.data)}` : 'um pagamento';
+    case 'notas': return 'uma nota nova';
+    case 'nota_versoes': return l.data ? `a versão da nota de ${dataLonga(l.data)}` : 'uma versão de uma nota';
+    case 'anexos': return `o anexo «${l.nome ?? 'sem nome'}»`;
+    default: return 'esta alteração';
+  }
+}
+
+// Botões do erro de sincronização (a zona é redesenhada; os cliques chegam aqui).
+function acoesSync(e) {
+  const b = e.target.closest('button');
+  if (!b || !zonaSync.contains(b)) return;
+  const confirmar = zonaSync.querySelector('.sync-confirmar');
+  if (b.classList.contains('tentar')) {
+    b.disabled = true;
+    estado.sincronizar().finally(() => { if (b.isConnected) b.disabled = false; });
+  } else if (b.classList.contains('descartar')) {
+    confirmar.hidden = false;
+    confirmar.querySelector('.nao').focus();
+  } else if (b.classList.contains('nao')) {
+    confirmar.hidden = true;
+    zonaSync.querySelector('.descartar')?.focus();
+  } else if (b.classList.contains('sim')) {
+    const op = erroSync?.op;
+    if (!op) return;
+    b.disabled = true;
+    estado.sync.descartar(op.id_local)
+      .then(() => { erroSync = null; ultimoSync = ''; mostrarSync(); return estado.sincronizar(); })
+      .catch((erro) => { console.error(erro); if (b.isConnected) b.disabled = false; });
+  }
 }
 
 let ultimoSync = '';
@@ -351,14 +403,21 @@ function mostrarSync() {
   const titulo = erroSync ? (erroSync.envio ? 'Há uma alteração que não foi enviada' : 'Não foi possível atualizar os dados') : '';
   const texto = erroSync ? explicarErro(erroSync.erro, erroSync.envio) + (n > 1 ? ` ${n} alterações à espera.` : '') : '';
   const tecnico = erroSync ? textoDe(erroSync.erro) : '';
-  const chave = `${n}|${titulo}|${texto}|${tecnico}`;
+  const op = erroSync?.op ?? null;
+  const chave = `${n}|${titulo}|${texto}|${tecnico}|${op?.id_local ?? ''}`;
   if (chave === ultimoSync) return; // não fecha o detalhe aberto a cada mudança
   ultimoSync = chave;
   if (erroSync) {
-    zonaSync.innerHTML = '<details><summary></summary><p></p><p class="tecnico"></p></details>';
+    // Um erro do servidor (não 5xx) volta a acontecer sempre: a pessoa pode descartar essa alteração.
+    const descartavel = op && !erroDoServidor(erroSync.erro);
+    zonaSync.innerHTML = `<details><summary></summary><p></p><p class="tecnico"></p>
+      <div class="sync-acoes"><button type="button" class="botao-sec tentar">Tentar outra vez</button>${descartavel ? '<button type="button" class="botao-sec perigo descartar">Descartar esta alteração</button>' : ''}</div>
+      <div class="sync-confirmar" hidden><p></p><div class="sync-acoes"><button type="button" class="botao-sec perigo sim">Sim, descartar</button><button type="button" class="botao-sec nao">Cancelar</button></div></div>
+    </details>`;
     zonaSync.querySelector('summary').textContent = titulo;
     zonaSync.querySelector('p').textContent = texto;
     zonaSync.querySelector('.tecnico').textContent = `Detalhe técnico: ${tecnico}`;
+    if (descartavel) zonaSync.querySelector('.sync-confirmar p').textContent = `Descartar ${descreverOp(op)}? A alteração perde-se e fica o que está no servidor.`;
   } else if (n > 0) {
     zonaSync.innerHTML = `<span class="pendentes">${n === 1 ? '1 alteração por enviar' : `${n} alterações por enviar`}</span>`;
   } else {
@@ -369,5 +428,5 @@ function mostrarSync() {
 arrancar().catch((erro) => {
   console.error(erro);
   raiz.innerHTML = '<main class="entrada"><div class="entrada-caixa vidro"><h1>Não foi possível abrir</h1>'
-    + '<p class="explica">Feche e volte a abrir a app. Se continuar, apague os dados do site no browser.</p></div></main>';
+    + '<p class="explica">Feche e volte a abrir a app. Se o problema continuar, apague os dados deste site nas definições do navegador.</p></div></main>';
 });
