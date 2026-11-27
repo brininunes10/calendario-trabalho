@@ -95,14 +95,14 @@ test('entrar com email e código de 6 dígitos', async ({ page }) => {
   await codigo.fill('000000');
   await expect(page.getByRole('alert')).toContainText('Código errado ou expirado');
   await codigo.fill('123456');
-  await expect(page.getByRole('heading', { name: /\d{4}$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
   expect(await page.evaluate(() => globalThis.__supabaseFalso.verificar.at(-1))).toEqual(
     { email: 'alguem@exemplo.pt', token: '123456', type: 'email' },
   );
 
   // A sessão fica: ao voltar a abrir, entra logo.
   await page.reload();
-  await expect(page.getByRole('heading', { name: /\d{4}$/ })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
 });
 
 test('demonstração abre em novembro de 2026 com a navegação certa', async ({ page }, info) => {

@@ -11,3 +11,22 @@ export function dataLonga(data) {
   const [a, m, d] = data.split('-').map(Number);
   return `${d} de ${nomeMes(m)} de ${a}`;
 }
+
+const DIAS_LONGOS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+export const nomeDiaLongo = (i) => DIAS_LONGOS[i];
+
+// '2026-11-05' → '5 de novembro'
+export function diaEMes(data) {
+  const [, m, d] = data.split('-').map(Number);
+  return `${d} de ${nomeMes(m)}`;
+}
+
+// Texto escrito à mão ('132', '132,5', '1 176,00 €', '132.50') → cêntimos; null se vazio; NaN se inválido.
+export function paraCent(texto) {
+  let s = String(texto ?? '').replace(/[\s €]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  const [inteiros, dec = ''] = s.split('.');
+  return Number(inteiros) * 100 + Number(dec.padEnd(2, '0'));
+}

@@ -7,8 +7,8 @@
 import { abrir } from './dados/local.js';
 import { criarSync, ctxDe } from './dados/sync.js';
 import { criarRemoto } from './dados/remoto.js';
-import { criarDemo } from './dados/demo.js';
-import { nomeMes } from './logica/formato.js';
+import { criarDemo, QUEM as PESSOA_DEMO } from './dados/demo.js';
+import { mostrarMes as desenharMes } from './ui/mes.js';
 import { mostrarLigar, mostrarEntrar, configValida } from './ui/entrar.js';
 
 const CONFIG = 'ponto-config';
@@ -32,8 +32,19 @@ export const estado = {
   local: null,
   remoto: null,
   secao: null,
+  // true depois da primeira leitura do servidor (com ou sem erro); estado.leitura resolve nesse momento.
+  lido: false,
+  leitura: null,
   hoje: () => hojeFixo ?? hojeLocal(),
   ctx: () => ctxDe(estado.local),
+  // user_id da sessão (para o caminho dos anexos no Storage).
+  idPessoa: async () => {
+    if (demo) return PESSOA_DEMO;
+    const { data } = await estado.remoto.cliente.auth.getSession();
+    const id = data?.session?.user?.id;
+    if (!id) throw new Error('sem sessão');
+    return id;
+  },
   // Envia a fila e lê o servidor; atualiza o aviso do cabeçalho. Os ecrãs chamam isto depois de gravar.
   sincronizar: async () => {
     if (!estado.sync) return { enviadas: 0, falhadas: 0 };
@@ -122,11 +133,13 @@ async function arrancar() {
   }
 
   estado.sync = criarSync(estado.local, estado.remoto);
+  let lido;
+  estado.leitura = new Promise((r) => { lido = r; });
   montarShell();
   estado.sync.aoMudar(mostrarSync);
   await estado.sync.pronto;
   mostrarSync();
-  estado.sincronizar();
+  estado.sincronizar().catch(() => {}).finally(() => { estado.lido = true; lido(); });
   // Também ao voltar à app e ao recuperar a rede.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') estado.sincronizar(); });
   addEventListener('online', () => estado.sincronizar());
@@ -162,9 +175,6 @@ const SECOES = [
   ['notas', 'Notas'],
   ['definicoes', 'Definições'],
 ];
-
-const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 let principal;
 let conteudo;
@@ -221,21 +231,7 @@ export function irPara(secao, params, { focar = false } = {}) {
 
 function mostrarMes(el, { ano, mes }) {
   mesVisto = ano && mes ? { ano, mes } : (mesVisto ?? hojeComoMes());
-  const { ano: a, mes: m } = mesVisto;
-  el.innerHTML = `<header class="topo">
-      <h1 tabindex="-1">${capital(nomeMes(m))} <span>${a}</span></h1>
-      <div class="setas">
-        <button type="button" aria-label="Mês anterior" data-passo="-1">${SETA('M11 4L6 9l5 5')}</button>
-        <button type="button" aria-label="Mês seguinte" data-passo="1">${SETA('M7 4l5 5-5 5')}</button>
-      </div>
-    </header>
-    <div class="mes-corpo"></div>`;
-  for (const b of el.querySelectorAll('[data-passo]')) {
-    b.addEventListener('click', () => {
-      const i = a * 12 + (m - 1) + Number(b.dataset.passo);
-      irPara('mes', { ano: Math.floor(i / 12), mes: (i % 12) + 1 });
-    });
-  }
+  desenharMes(el, mesVisto);
 }
 
 function porFazer(el, _params, secao) {

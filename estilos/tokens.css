@@ -25,6 +25,7 @@
   --hol-bg: #FBEECF; --hol-ink: #7E5300;
   --we-bg: #E9EEF5;  --we-ink: #5F6A7E;
   --fa-bg: #ECEEF2;  --fa-ink: #3F4654; --fa-risca: rgba(63, 70, 84, .10);
+  --tl-risca: #FBE5E2; /* trabalho na licença: risca sobre --card, texto --ink */
 
   /* Forma */
   --r-dia: 12px;
@@ -70,5 +71,6 @@
     --hol-bg: #40310C; --hol-ink: #F2CE80;
     --we-bg: #1F2738;  --we-ink: #9CA7BC;
     --fa-bg: #262B36;  --fa-ink: #C4CBD8; --fa-risca: rgba(196, 203, 216, .10);
+    --tl-risca: #47231F;
   }
 }

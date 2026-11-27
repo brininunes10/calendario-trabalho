@@ -1,0 +1,212 @@
+import { test, expect } from '@playwright/test';
+import { semRede } from './apoio.js';
+
+const demo = (hoje) => `/?demo&hoje=${hoje}`;
+const ehIphone = (info) => info.project.name === 'iphone';
+
+test.beforeEach(async ({ page }) => {
+  await semRede(page);
+});
+
+// Abre a demonstração e espera pelos dados do "servidor" de exemplo.
+async function abrir(page, hoje = '2026-11-27') {
+  await page.goto(demo(hoje));
+  const [a, m] = hoje.split('-');
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', `${a}-${m}`);
+  await expect(page.locator('.grelha')).toHaveAttribute('data-pronta', 'sim');
+}
+
+const dia = (page, inicio) => page.locator(`.grelha button.dia[aria-label^="${inicio},"]`);
+const numero = (page, rotulo) => page.locator('.resumo .numero').filter({ hasText: rotulo }).locator('b');
+const folhaDoDia = (page) => page.getByRole('dialog');
+
+test('iPhone: resumo antes da grelha; computador: grelha com o tipo e resumo à direita', async ({ page }, info) => {
+  await abrir(page, '2026-03-31');
+  const resumo = await page.locator('.resumo').boundingBox();
+  const grelha = await page.locator('.grelha').boundingBox();
+  const ferias = dia(page, '10 de março');
+  await expect(ferias).toHaveAttribute('aria-label', '10 de março, Férias');
+  if (ehIphone(info)) {
+    expect(resumo.y + resumo.height).toBeLessThanOrEqual(grelha.y);
+    // Só o número: o tipo vai pela cor e pela folha do dia.
+    await expect(ferias.locator('.rotulo')).toBeHidden();
+    await expect(page.locator('.resumo-ano')).toBeHidden();
+  } else {
+    expect(resumo.x).toBeGreaterThanOrEqual(grelha.x + grelha.width);
+    await expect(ferias.locator('.rotulo')).toHaveText('Férias');
+    await expect(dia(page, '20 de março').locator('.rotulo')).toHaveText('Falta');
+    await expect(page.locator('.resumo-ano')).toBeVisible();
+  }
+  // Ambos: notas do mês por baixo / ao lado.
+  await expect(page.getByRole('heading', { name: 'Notas do mês' })).toBeVisible();
+  await expect(page.locator('.notas-mes')).toContainText('Dia de falta combinado');
+});
+
+test('nota, hoje e dias futuros na grelha', async ({ page }) => {
+  await abrir(page);
+  const cinco = dia(page, '5 de novembro');
+  await expect(cinco).toHaveAttribute('aria-label', '5 de novembro, Trabalho, com nota');
+  await expect(cinco.locator('.ponto')).toBeVisible();
+  await expect(dia(page, '4 de novembro')).toHaveAttribute('aria-label', '4 de novembro, Trabalho');
+  await expect(dia(page, '4 de novembro').locator('.ponto')).toHaveCount(0);
+
+  const hoje = dia(page, '27 de novembro');
+  await expect(hoje).toHaveAttribute('aria-current', 'date');
+  expect(await hoje.evaluate((e) => getComputedStyle(e).outlineWidth)).toBe('2px');
+
+  // Futuro: só os dias úteis simples ficam esbatidos.
+  expect(await dia(page, '30 de novembro').evaluate((e) => getComputedStyle(e).opacity)).toBe('0.62');
+  expect(await dia(page, '26 de novembro').evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+  expect(await dia(page, '28 de novembro').evaluate((e) => getComputedStyle(e).opacity)).toBe('1');
+  await expect(dia(page, '28 de novembro')).toHaveAttribute('aria-label', '28 de novembro, Fim de semana');
+});
+
+test('tocar num dia abre a folha; Férias muda a célula e os totais sem recarregar', async ({ page }) => {
+  await abrir(page);
+  await expect(numero(page, 'trabalhados')).toHaveText('21');
+  await dia(page, '24 de novembro').click();
+  const folha = folhaDoDia(page);
+  await expect(folha).toBeVisible();
+  await expect(folha.getByRole('heading', { name: 'Terça, 24 de novembro' })).toBeVisible();
+  for (const nome of ['Trabalho', 'Férias', 'Licença', 'Feriado', 'Falta']) {
+    const b = folha.getByRole('button', { name: nome, exact: true });
+    await expect(b).toBeVisible();
+    expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  }
+  await expect(folha.getByRole('button', { name: 'Trabalho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await expect(folha.getByRole('button', { name: 'Férias', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dia(page, '24 de novembro')).toHaveAttribute('aria-label', '24 de novembro, Férias');
+  await expect(numero(page, 'trabalhados')).toHaveText('20');
+  await expect(page.locator('.resumo .subsidio b')).toHaveText('120,00 €');
+
+  // Fica gravado no aparelho e na fila (sem recarregar a página).
+  const marcado = await page.evaluate(async () => (await (await import('/src/app.js')).estado.ctx()).marcacoes.get('2026-11-24'));
+  expect(marcado).toBe('ferias');
+});
+
+test('"Aplicar até…" marca só os dias úteis (sem fins de semana nem feriados)', async ({ page }) => {
+  await abrir(page, '2026-03-31');
+  await dia(page, '2 de março').click();
+  const folha = folhaDoDia(page);
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await folha.getByLabel('Até', { exact: true }).fill('2026-03-13');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('10 dias marcados como Férias.');
+  await expect(page.locator('.grelha [aria-label$=", Férias"]')).toHaveCount(10);
+  await expect(dia(page, '7 de março')).toHaveAttribute('aria-label', '7 de março, Fim de semana');
+  await expect(dia(page, '16 de março')).toHaveAttribute('aria-label', '16 de março, Trabalho');
+
+  await page.keyboard.press('Escape');
+  await abrir(page, '2026-06-15');
+  await dia(page, '8 de junho').click();
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await folha.getByLabel('Até', { exact: true }).fill('2026-06-12');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('4 dias marcados como Férias.');
+  await expect(dia(page, '10 de junho')).toHaveAttribute('aria-label', '10 de junho, Feriado, Dia de Portugal');
+  await expect(page.locator('.grelha [aria-label$=", Férias"]')).toHaveCount(4);
+});
+
+test('"Aplicar até…" recusa uma data antes do dia', async ({ page }) => {
+  await abrir(page);
+  await dia(page, '24 de novembro').click();
+  const folha = folhaDoDia(page);
+  await folha.getByLabel('Até', { exact: true }).fill('2026-11-20');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('Escolha uma data depois de 24 de novembro.');
+});
+
+test('"Repor" volta ao tipo por omissão', async ({ page }) => {
+  await abrir(page);
+  await dia(page, '24 de novembro').click();
+  const folha = folhaDoDia(page);
+  await expect(folha.getByRole('button', { name: 'Repor' })).toHaveCount(0);
+  await folha.getByRole('button', { name: 'Falta', exact: true }).click();
+  await expect(dia(page, '24 de novembro')).toHaveAttribute('aria-label', '24 de novembro, Falta');
+  await folha.getByRole('button', { name: 'Repor' }).click();
+  await expect(dia(page, '24 de novembro')).toHaveAttribute('aria-label', '24 de novembro, Trabalho');
+  await expect(folha.getByRole('button', { name: 'Trabalho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(folha.getByRole('button', { name: 'Repor' })).toHaveCount(0);
+  await expect(numero(page, 'trabalhados')).toHaveText('21');
+});
+
+test('registar recibo muda a frase da comparação', async ({ page }) => {
+  await abrir(page, '2026-03-31');
+  const frase = page.locator('.resumo .diferenca');
+  await expect(frase).toHaveText('Pago a mais: 4 dias (24,00 €). Pode vir a ser descontado.');
+
+  // Primeiro um recibo que bate certo (18 dias, sem valor).
+  await page.getByRole('button', { name: 'Alterar recibo' }).click();
+  let folha = page.getByRole('dialog', { name: 'Recibo de março' });
+  await folha.getByLabel('Dias pagos').fill('18');
+  await folha.getByLabel('Valor (opcional)').fill('');
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(folha).toHaveCount(0);
+  await expect(frase).toHaveText('O recibo bate certo com os 18 dias trabalhados.');
+  await expect(numero(page, 'pagos no recibo')).toHaveText('18');
+
+  // Depois 22 dias, 132,00 € e um anexo.
+  await page.getByRole('button', { name: 'Alterar recibo' }).click();
+  folha = page.getByRole('dialog', { name: 'Recibo de março' });
+  await expect(folha.getByLabel('Dias pagos')).toHaveValue('18');
+  await folha.getByLabel('Dias pagos').fill('22');
+  await folha.getByLabel('Valor (opcional)').fill('132,00');
+  await folha.getByLabel('Anexo (opcional)').setInputFiles({ name: 'recibo-exemplo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 exemplo') });
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(frase).toHaveText('Pago a mais: 4 dias (24,00 €). Pode vir a ser descontado.');
+  await expect(numero(page, 'pagos no recibo')).toHaveText('22');
+
+  const anexos = await page.evaluate(async () => (await (await import('/src/app.js')).estado.local.ler('anexos')).filter((a) => a.recibo_mes === 3));
+  expect(anexos).toHaveLength(1);
+  expect(anexos[0]).toMatchObject({ recibo_ano: 2026, recibo_mes: 3, nome: 'recibo-exemplo.pdf', tipo_mime: 'application/pdf' });
+  expect(anexos[0].caminho).toMatch(/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.pdf$/);
+
+  await page.getByRole('button', { name: 'Alterar recibo' }).click();
+  await expect(page.getByRole('dialog', { name: 'Recibo de março' })).toContainText('recibo-exemplo.pdf');
+});
+
+test('sem recibo: mostra o previsto pelo calendário', async ({ page }) => {
+  await abrir(page);
+  await expect(numero(page, 'pagos no recibo')).toHaveText('—');
+  await expect(page.locator('.resumo .diferenca')).toHaveText('Recibo de novembro por registar. Pelo calendário, a empresa deverá pagar 21 dias (126,00 €): o mesmo que trabalhou.');
+  await expect(page.getByRole('button', { name: 'Registar recibo' })).toBeVisible();
+});
+
+test('dias trabalhados durante a licença', async ({ page }) => {
+  await abrir(page, '2026-05-31');
+  await expect(page.locator('.resumo')).toContainText('2 dias trabalhados durante a licença');
+  await expect(dia(page, '7 de maio')).toHaveAttribute('aria-label', '7 de maio, Trabalho na licença, com nota');
+  await expect(dia(page, '6 de maio')).toHaveAttribute('aria-label', '6 de maio, Licença');
+  await abrir(page, '2026-11-27');
+  await expect(page.locator('.resumo')).not.toContainText('durante a licença');
+});
+
+test('o dia mostra as notas e "Nova nota"', async ({ page }) => {
+  await abrir(page, '2026-03-31');
+  await dia(page, '20 de março').click();
+  const folha = folhaDoDia(page);
+  await expect(folha.getByRole('button', { name: 'Falta', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(folha).toContainText('Dia de falta combinado com antecedência');
+  await expect(folha.getByRole('button', { name: 'Nova nota' })).toBeVisible();
+});
+
+test('setas mudam de mês; no computador também as teclas ← →', async ({ page }, info) => {
+  await abrir(page);
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Outubro 2026' })).toBeVisible();
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-10');
+  await page.getByRole('button', { name: 'Mês seguinte' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  if (ehIphone(info)) return;
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { level: 1, name: 'Dezembro 2026' })).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('heading', { level: 1, name: 'Outubro 2026' })).toBeVisible();
+  // Com a folha aberta as setas não mudam de mês.
+  await dia(page, '5 de outubro').click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('heading', { level: 1, name: 'Outubro 2026' })).toBeVisible();
+});

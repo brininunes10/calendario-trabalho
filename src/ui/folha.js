@@ -9,7 +9,8 @@ const semMovimento = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 let n = 0;
 const abertas = [];
 
-export function abrirFolha(conteudo, { titulo = '' } = {}) {
+// aoFechar: chamado uma vez, quando a folha fecha (botão, Esc, fundo, arrastar ou fechar()).
+export function abrirFolha(conteudo, { titulo = '', aoFechar = null } = {}) {
   const anterior = document.activeElement;
   const id = `folha-titulo-${++n}`;
 
@@ -55,6 +56,7 @@ export function abrirFolha(conteudo, { titulo = '' } = {}) {
       setTimeout(tirar, 400); // se a transição não chegar a acontecer
     }
     if (anterior?.isConnected) anterior.focus({ preventScroll: true });
+    try { aoFechar?.(); } catch (erro) { console.error(erro); }
   }
 
   function teclas(e) {

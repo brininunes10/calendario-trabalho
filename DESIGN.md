@@ -66,6 +66,7 @@ Tipos de dia no escuro: mesmas matizes, fundo a cerca de 20% de luminosidade, te
 | Feriado | `#40310C` | `#F2CE80` |
 | Fim de semana | `#1F2738` | `#9CA7BC` |
 | Falta | `#262B36` | `#C4CBD8` (risca `rgba(196,203,216,.10)`) |
+| Trabalho na licença | `--card` `#1A2030` com risca `#47231F` | `--ink` `#E8ECF4` |
 
 `theme-color`: `#F7F9FC` no claro, `#0E1320` no escuro (uma meta por modo).
 
@@ -89,6 +90,7 @@ Modo claro
 | Feriado `#7E5300` em `#FBEECF` | 5,84 |
 | Fim de semana `#5F6A7E` em `#E9EEF5` | 4,68 |
 | Falta `#3F4654` em `#ECEEF2` | 8,16 |
+| Trabalho na licença (`--ink` na risca `#FBE5E2` / em `#FFFFFF`) | 14,86 / 17,93 |
 | Dia útil futuro (opacidade .62) em `--bg2` | 5,19 |
 
 Modo escuro
@@ -107,6 +109,7 @@ Modo escuro
 | Feriado | 8,37 |
 | Fim de semana | 6,17 |
 | Falta | 8,70 |
+| Trabalho na licença (`--ink` na risca `#47231F` / em `--card`) | 11,61 / 13,71 |
 
 `--line` e os contornos de vidro são decorativos e nunca levam texto.
 

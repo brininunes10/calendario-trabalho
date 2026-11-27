@@ -1,0 +1,84 @@
+// Registar (ou alterar) o recibo de um mês: dias pagos, valor opcional e anexo opcional.
+
+import { estado } from '../app.js';
+import { caminhoAnexo } from '../dados/local.js';
+import { nomeMes, paraCent } from '../logica/formato.js';
+import { abrirFolha } from './folha.js';
+import { esc } from './mes.js';
+
+const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
+
+export async function abrirRecibo(ano, mes) {
+  const [recibos, anexos] = await Promise.all([estado.local.ler('recibos'), estado.local.ler('anexos')]);
+  const atual = recibos.find((r) => r.ano === ano && r.mes === mes) ?? null;
+  const doRecibo = anexos.filter((a) => a.recibo_ano === ano && a.recibo_mes === mes);
+
+  const form = document.createElement('form');
+  form.className = 'recibo-form';
+  form.noValidate = true;
+  form.innerHTML = `<p class="alerta" role="alert"></p>
+    <div class="campo">
+      <label for="recibo-dias">Dias pagos</label>
+      <input id="recibo-dias" name="dias" type="number" inputmode="numeric" min="0" max="31" step="1" required value="${atual ? atual.dias_pagos : ''}">
+    </div>
+    <div class="campo">
+      <label for="recibo-valor">Valor (opcional)</label>
+      <input id="recibo-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${valorEscrito(atual?.valor_cent)}">
+      <span class="ajuda">O subsídio de alimentação que vem no recibo. Sem valor, conta dias pagos × valor diário.</span>
+    </div>
+    <div class="campo">
+      <label for="recibo-anexo">Anexo (opcional)</label>
+      <input id="recibo-anexo" name="anexo" type="file" accept="image/*,application/pdf">
+      ${doRecibo.length ? `<ul class="anexos-lista">${doRecibo.map((a) => `<li>${esc(a.nome)}</li>`).join('')}</ul>` : ''}
+    </div>
+    <button type="submit" class="botao">Guardar</button>`;
+
+  const alerta = form.querySelector('.alerta');
+  const folha = abrirFolha(form, { titulo: `Recibo de ${nomeMes(mes)} de ${ano}` });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alerta.textContent = '';
+    const textoDias = form.dias.value.trim();
+    const dias = Number(textoDias);
+    if (!/^\d{1,2}$/.test(textoDias) || dias > 31) {
+      alerta.textContent = 'Escreva os dias pagos, de 0 a 31.';
+      form.dias.focus();
+      return;
+    }
+    const valor = paraCent(form.valor.value);
+    if (Number.isNaN(valor)) {
+      alerta.textContent = 'Escreva o valor em euros, por exemplo 132,00.';
+      form.valor.focus();
+      return;
+    }
+    const ficheiro = form.anexo.files[0] ?? null;
+    const botao = form.querySelector('[type="submit"]');
+    botao.setAttribute('aria-busy', 'true');
+    botao.disabled = true;
+    try {
+      await estado.sync.aplicar({ tabela: 'recibos', tipo: 'upsert', linha: { ano, mes, dias_pagos: dias, valor_cent: valor } });
+      if (ficheiro) {
+        const id = crypto.randomUUID();
+        const nome = ficheiro.name || 'recibo';
+        await estado.sync.aplicar({
+          tabela: 'anexos',
+          tipo: 'insert',
+          ficheiro,
+          linha: {
+            id, nota_id: null, versao_id: null, recibo_ano: ano, recibo_mes: mes, licenca_id: null, pagamento_id: null,
+            caminho: caminhoAnexo(await estado.idPessoa(), id, nome), nome, tipo_mime: ficheiro.type || 'application/octet-stream', tamanho: ficheiro.size,
+          },
+        });
+      }
+      folha.fechar();
+      estado.sincronizar();
+    } catch (erro) {
+      console.error(erro);
+      alerta.textContent = 'Não foi possível guardar neste aparelho. Tente outra vez.';
+      botao.removeAttribute('aria-busy');
+      botao.disabled = false;
+    }
+  });
+  return folha;
+}

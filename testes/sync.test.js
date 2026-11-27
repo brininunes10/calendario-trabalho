@@ -198,7 +198,7 @@ test('demo + ctxDe dá o calendário sintético', async () => {
   expect(ctx.recibos.get('2026-03')).toEqual({ dias_pagos: 22, valor_cent: 13200 });
   for (let m = 1; m <= 12; m++) expect(totaisMes(2026, m, ctx, '2026-11-27')).toEqual(totaisMes(2026, m, sintetico, '2026-11-27'));
   expect(totaisAno(2026, ctx, '2026-11-27')).toEqual(totaisAno(2026, sintetico, '2026-11-27'));
-  expect(await local.ler('notas')).toHaveLength(3);
+  expect(await local.ler('notas')).toHaveLength(6);
   const [anexo] = await local.ler('anexos');
   expect(anexo.tipo_mime).toBe('image/svg+xml');
   expect(await criarDemo().urlTemporario(anexo.caminho)).toMatch(/^data:image\/svg\+xml/);
