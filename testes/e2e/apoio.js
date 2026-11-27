@@ -1,0 +1,66 @@
+// Apoio aos testes de ponta a ponta: nada sai para a rede.
+// O cliente do Supabase (CDN) é substituído por um falso que aceita o código 123456.
+
+const SUPABASE_FALSO = `
+const chamadas = (globalThis.__supabaseFalso = { otp: [], verificar: [] });
+const CHAVE = 'ponto-sessao';
+function consulta() {
+  const q = {
+    select: () => q, order: () => q, range: () => q, eq: () => q, upsert: () => q,
+    maybeSingle: () => Promise.resolve({ data: null, error: null }),
+    then: (ok, ko) => Promise.resolve({ data: [], error: null }).then(ok, ko),
+  };
+  return q;
+}
+export function createClient() {
+  return {
+    auth: {
+      async getSession() {
+        const s = localStorage.getItem(CHAVE);
+        return { data: { session: s ? JSON.parse(s) : null }, error: null };
+      },
+      async signInWithOtp(args) {
+        chamadas.otp.push(args);
+        return { data: {}, error: null };
+      },
+      async verifyOtp(args) {
+        chamadas.verificar.push(args);
+        if (args.token !== '123456') return { data: {}, error: { message: 'Token has expired or is invalid' } };
+        const session = { access_token: 'falso', user: { id: 'u', email: args.email } };
+        localStorage.setItem(CHAVE, JSON.stringify(session));
+        return { data: { session }, error: null };
+      },
+      async signOut() { localStorage.removeItem(CHAVE); return { error: null }; },
+      onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
+    },
+    from: () => consulta(),
+    storage: { from: () => ({}) },
+  };
+}
+`;
+
+export async function semRede(page) {
+  await page.route(/^(?!http:\/\/localhost:4173\/)/, (route) => {
+    if (route.request().url().includes('@supabase/supabase-js')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/javascript',
+        headers: { 'access-control-allow-origin': '*' },
+        body: SUPABASE_FALSO,
+      });
+    }
+    return route.abort();
+  });
+}
+
+export const CONFIG = { url: 'https://exemplo.supabase.co', chave: 'chave-publica-de-exemplo' };
+export const configB64 = (c = CONFIG) => Buffer.from(JSON.stringify(c)).toString('base64');
+
+export async function comConfig(page, c = CONFIG) {
+  await page.addInitScript((v) => localStorage.setItem('ponto-config', v), JSON.stringify(c));
+}
+
+// Todos os campos com letra de pelo menos 16 px (senão o iOS amplia a página).
+export async function tamanhosDosCampos(page) {
+  return page.$$eval('input, textarea, select', (els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
+}

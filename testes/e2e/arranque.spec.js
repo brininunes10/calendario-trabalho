@@ -1,0 +1,246 @@
+import { test, expect } from '@playwright/test';
+import { semRede, comConfig, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
+
+const DEMO = '/?demo&hoje=2026-11-27';
+const ehIphone = (info) => info.project.name === 'iphone';
+
+test.beforeEach(async ({ page }) => {
+  await semRede(page);
+});
+
+test('meta viewport cobre o ecrã e não impede o zoom', async ({ page }) => {
+  await page.goto(DEMO);
+  const viewport = await page.getAttribute('meta[name="viewport"]', 'content');
+  expect(viewport).toContain('viewport-fit=cover');
+  expect(viewport).not.toMatch(/user-scalable|maximum-scale/);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(2);
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.webmanifest');
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('sizes', '180x180');
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ name: 'Ponto', display: 'standalone', lang: 'pt-PT', theme_color: '#F7F9FC', background_color: '#F7F9FC' });
+  for (const i of manifest.icons) expect((await page.request.get(i.src)).ok()).toBe(true);
+});
+
+test('sem configuração pede o endereço e a chave do Supabase', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toBeVisible();
+  await expect(page.getByLabel('Endereço')).toBeVisible();
+  await expect(page.getByLabel('Chave')).toBeVisible();
+  for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
+
+  // Guardar leva ao ecrã de entrada.
+  await page.getByLabel('Endereço').fill(CONFIG.url);
+  await page.getByLabel('Chave').fill(CONFIG.chave);
+  await page.getByRole('button', { name: 'Ligar' }).click();
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
+});
+
+test('endereço que não é https fica recusado', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Endereço').fill('exemplo');
+  await page.getByLabel('Chave').fill('x');
+  await page.getByRole('button', { name: 'Ligar' }).click();
+  await expect(page.getByRole('alert')).toContainText('https://');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
+});
+
+test('a ligação de configuração guarda os valores e limpa o fragmento', async ({ page }) => {
+  await page.goto(`/#config=${configB64()}`);
+  await expect(page.getByLabel('Email')).toBeVisible();
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
+  expect(await page.evaluate(() => location.hash)).toBe('');
+  expect(page.url()).not.toContain('config');
+});
+
+test('entrar com email e código de 6 dígitos', async ({ page }) => {
+  await comConfig(page);
+  await page.goto('/');
+  const email = page.getByLabel('Email');
+  await expect(email).toHaveAttribute('type', 'email');
+  await expect(email).toHaveAttribute('autocomplete', 'email');
+  for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
+  await email.fill('alguem@exemplo.pt');
+  await page.getByRole('button', { name: 'Enviar código' }).click();
+
+  const codigo = page.getByLabel('Código');
+  await expect(codigo).toBeVisible();
+  await expect(codigo).toHaveAttribute('inputmode', 'numeric');
+  await expect(codigo).toHaveAttribute('autocomplete', 'one-time-code');
+  await expect(codigo).toHaveAttribute('maxlength', '6');
+  for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.otp)).toEqual([
+    { email: 'alguem@exemplo.pt', options: { shouldCreateUser: true } },
+  ]);
+
+  await codigo.fill('000000');
+  await expect(page.getByRole('alert')).toContainText('Código errado ou expirado');
+  await codigo.fill('123456');
+  await expect(page.getByRole('heading', { name: /\d{4}$/ })).toBeVisible();
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.verificar.at(-1))).toEqual(
+    { email: 'alguem@exemplo.pt', token: '123456', type: 'email' },
+  );
+
+  // A sessão fica: ao voltar a abrir, entra logo.
+  await page.reload();
+  await expect(page.getByRole('heading', { name: /\d{4}$/ })).toBeVisible();
+});
+
+test('demonstração abre em novembro de 2026 com a navegação certa', async ({ page }, info) => {
+  await page.goto(DEMO);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  const barra = page.locator('nav.separadores');
+  const lateral = page.locator('nav.lateral');
+  if (ehIphone(info)) {
+    await expect(barra).toBeVisible();
+    await expect(lateral).toBeHidden();
+    const caixa = await barra.boundingBox();
+    expect(caixa.y + caixa.height).toBeGreaterThan(page.viewportSize().height - 60);
+  } else {
+    await expect(lateral).toBeVisible();
+    await expect(barra).toBeHidden();
+    await expect(lateral.getByText('Ponto')).toBeVisible();
+  }
+  const nav = ehIphone(info) ? barra : lateral;
+  await expect(nav.getByRole('link', { name: 'Mês' })).toHaveAttribute('aria-current', 'page');
+
+  await nav.getByRole('link', { name: 'Ano' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Ano' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Ano' })).toHaveAttribute('aria-current', 'page');
+  await nav.getByRole('link', { name: 'Notas' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Notas' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Definições' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Definições' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Mês' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+
+  // Mês anterior e seguinte, com passagem de ano.
+  await page.getByRole('button', { name: 'Mês seguinte' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Dezembro 2026' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mês seguinte' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Janeiro 2027' })).toBeVisible();
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+});
+
+test('estado e irPara ficam disponíveis para os ecrãs', async ({ page }) => {
+  await page.goto(DEMO);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  const r = await page.evaluate(async () => {
+    const app = await import('/src/app.js');
+    await app.estado.sincronizar(); // a primeira leitura do servidor de demonstração
+    const ctx = await app.estado.ctx();
+    app.irPara('mes', { ano: 2026, mes: 3 });
+    return { hoje: app.estado.hoje(), ano: ctx.anos.get(2026)?.ano, ferias: ctx.marcacoes.get('2026-03-10') };
+  });
+  expect(r).toEqual({ hoje: '2026-11-27', ano: 2026, ferias: 'ferias' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Março 2026' })).toBeVisible();
+  // A demonstração usa uma base própria no aparelho.
+  const bases = await page.evaluate(async () => (await indexedDB.databases()).map((b) => b.name));
+  expect(bases).toContain('ponto-demo');
+  expect(bases).not.toContain('ponto');
+});
+
+test('indicador discreto de alterações por enviar e de erro', async ({ page }) => {
+  await page.goto(DEMO);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  const estadoSync = page.getByRole('status');
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    await estado.sincronizar(); // acaba a sincronização do arranque
+    await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-23', tipo: 'ferias' } });
+  });
+  await expect(estadoSync).toHaveText('1 alteração por enviar');
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-24', tipo: 'ferias' } });
+  });
+  await expect(estadoSync).toHaveText('2 alterações por enviar');
+  await page.evaluate(async () => (await import('/src/app.js')).estado.sincronizar());
+  await expect(estadoSync).toHaveText('');
+
+  // Uma alteração que o servidor recusa fica à vista, com o detalhe.
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    await estado.sync.aplicar({
+      tabela: 'nota_versoes', tipo: 'insert',
+      linha: { id: crypto.randomUUID(), nota_id: 'nao-existe', data: '2026-11-27', tipo: 'outro', texto: '' },
+    });
+    await estado.sincronizar();
+  });
+  await expect(estadoSync).toContainText('Há uma alteração que não foi enviada');
+  await page.getByText('Há uma alteração que não foi enviada').click();
+  await expect(page.getByText('nota inexistente')).toBeVisible();
+});
+
+test('folha: em baixo no telemóvel, à direita no computador; Esc fecha', async ({ page }, info) => {
+  await page.goto(DEMO);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { abrirFolha } = await import('/src/ui/folha.js');
+    const p = document.createElement('p');
+    p.textContent = 'Conteúdo de teste';
+    globalThis.__folha = abrirFolha(p, { titulo: 'Sexta, 27 de novembro' });
+  });
+  const folha = page.getByRole('dialog', { name: 'Sexta, 27 de novembro' });
+  await expect(folha).toBeVisible();
+  await expect(folha.getByText('Conteúdo de teste')).toBeVisible();
+  await page.waitForTimeout(350);
+  const caixa = await folha.boundingBox();
+  const { width, height } = page.viewportSize();
+  if (ehIphone(info)) {
+    expect(Math.round(caixa.y + caixa.height)).toBeGreaterThanOrEqual(height - 1);
+    expect(caixa.width).toBeGreaterThan(width - 2);
+  } else {
+    expect(caixa.x).toBeGreaterThan(width / 2);
+    expect(caixa.width).toBeLessThan(420);
+  }
+  await page.keyboard.press('Escape');
+  await expect(folha).toHaveCount(0);
+
+  // Fechar pelo botão e devolve o foco a quem a abriu.
+  await page.evaluate(async () => {
+    const { abrirFolha } = await import('/src/ui/folha.js');
+    globalThis.__folha = abrirFolha(document.createElement('div'), { titulo: 'Outra' });
+  });
+  await page.getByRole('dialog', { name: 'Outra' }).getByRole('button', { name: 'Fechar' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('folha fecha ao arrastar para baixo', async ({ page }, info) => {
+  test.skip(!ehIphone(info), 'só no telemóvel');
+  await page.goto(DEMO);
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  await page.evaluate(async () => {
+    const { abrirFolha } = await import('/src/ui/folha.js');
+    abrirFolha(document.createElement('div'), { titulo: 'Arrastar' });
+  });
+  const pega = page.locator('.folha-pega');
+  await expect(pega).toBeVisible();
+  await page.waitForTimeout(350);
+  const c = await pega.boundingBox();
+  await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(c.x + c.width / 2, c.y + 60, { steps: 4 });
+  await page.mouse.move(c.x + c.width / 2, c.y + 200, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('sem rede depois da primeira visita', () => {
+  test.use({ serviceWorkers: 'allow' });
+  test('o service worker guarda a app e ela abre offline', async ({ page, context }) => {
+    await page.goto(DEMO);
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); // a página passa a ser controlada pelo service worker
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    const caches = await page.evaluate(async () => caches.keys());
+    expect(caches.some((c) => /^ponto-v\d+/.test(c))).toBe(true);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await context.setOffline(false);
+  });
+});

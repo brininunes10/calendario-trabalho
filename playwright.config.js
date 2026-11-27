@@ -1,0 +1,29 @@
+import { existsSync } from 'node:fs';
+import { defineConfig, devices, chromium } from '@playwright/test';
+
+// Se o Chromium desta versão do Playwright não estiver instalado, usa o que houver em
+// PLAYWRIGHT_BROWSERS_PATH/chromium (ambientes sem acesso à transferência dos browsers).
+const alternativo = `${process.env.PLAYWRIGHT_BROWSERS_PATH ?? ''}/chromium`;
+const launchOptions = !existsSync(chromium.executablePath()) && existsSync(alternativo) ? { executablePath: alternativo } : {};
+
+export default defineConfig({
+  testDir: 'testes/e2e',
+  fullyParallel: true,
+  reporter: 'list',
+  use: {
+    baseURL: 'http://localhost:4173',
+    // O service worker apanharia os pedidos antes do page.route; há um teste próprio que o liga.
+    serviceWorkers: 'block',
+    launchOptions,
+  },
+  projects: [
+    // Só há Chromium instalado: o iPhone 15 é emulado em Chromium (tamanho, toque, escala).
+    { name: 'iphone', use: { ...devices['iPhone 15'], browserName: 'chromium' } },
+    { name: 'computador', use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } } },
+  ],
+  webServer: {
+    command: 'npm run serve',
+    port: 4173,
+    reuseExistingServer: true,
+  },
+});
