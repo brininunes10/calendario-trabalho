@@ -433,3 +433,31 @@ test('a 320 px a grelha fica dentro da margem de 16 px', async ({ page }) => {
   expect(direita).toBeLessThanOrEqual(304.5);
   expect((await dia(page, '2 de novembro').boundingBox()).height).toBeGreaterThanOrEqual(44);
 });
+
+test('ano futuro sem definições: a folha do dia e "Aplicar até…" seguem a grelha (Carnaval do ano anterior)', async ({ page }) => {
+  await abrir(page);
+  // 2026 com o Carnaval desligado: 2027 (ainda sem linha) herda-o na proposta.
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    const [a] = (await estado.local.ler('anos')).filter((x) => x.ano === 2026);
+    await estado.sync.aplicar({ tabela: 'anos', tipo: 'upsert', linha: { ...a, carnaval: false } });
+    (await import('/src/app.js')).irPara('mes', { ano: 2027, mes: 2 });
+  });
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2027-02');
+  await expect(page.locator('.grelha')).toHaveAttribute('data-pronta', 'sim');
+  // Terça de Carnaval de 2027: 9 de fevereiro.
+  await expect(dia(page, '9 de fevereiro')).toHaveAttribute('aria-label', '9 de fevereiro, Trabalho');
+  await dia(page, '9 de fevereiro').click();
+  const folha = folhaDoDia(page);
+  await expect(folha.getByRole('button', { name: 'Trabalho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+
+  // "Aplicar até…" a partir de 8/2 conta a terça como dia útil: 9, 10, 11 e 12 mudam (o 8 já mudou ao tocar).
+  await page.keyboard.press('Escape');
+  await expect(folha).toHaveCount(0);
+  await dia(page, '8 de fevereiro').click();
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await folha.getByLabel('Até', { exact: true }).fill('2027-02-12');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('4 dias alterados para Férias.');
+  await expect(dia(page, '9 de fevereiro')).toHaveAttribute('aria-label', '9 de fevereiro, Férias');
+});

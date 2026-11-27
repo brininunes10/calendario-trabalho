@@ -3,6 +3,7 @@
 
 import { estado } from '../app.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
+import { comProposta } from '../logica/anos.js';
 import { diaDaSemana, intervalo, somarDias, dataValida } from '../logica/datas.js';
 import { nomeDiaLongo, diaEMes } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
@@ -18,6 +19,14 @@ const TIPOS = [
 ];
 const NOME = Object.fromEntries(TIPOS.map(([t, n]) => [t, n]));
 const MAX_DIAS = 366;
+
+// Contexto como o do Mês e do Ano: um ano ainda sem definições usa a proposta (Carnaval e
+// transitadas a partir do ano anterior), sem a gravar. anos: os anos que o contexto tem de cobrir.
+async function ctxComProposta(...anos) {
+  let ctx = await estado.ctx();
+  for (const ano of new Set(anos)) ctx = comProposta(ano, ctx, estado.hoje());
+  return ctx;
+}
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
 
 // Dias úteis (seg–sex, sem feriado calculado, desde a data de início do ano) entre inicio e fim.
@@ -77,7 +86,7 @@ export function abrirDia(data) {
 
   async function desenhar() {
     const minha = ++vez;
-    const [ctx, notas] = await Promise.all([estado.ctx(), lerNotas({ data })]);
+    const [ctx, notas] = await Promise.all([ctxComProposta(Number(data.slice(0, 4))), lerNotas({ data })]);
     if (minha !== vez) return;
     const e = tipoEfetivo(data, ctx);
     marcado = e.marcado;
@@ -137,7 +146,7 @@ export function abrirDia(data) {
     if (!dataValida(fim)) return erro('Escolha a data final.');
     if (fim <= data) return erro(`Escolha uma data depois de ${diaEMes(data)}.`);
     if (fim > somarDias(data, MAX_DIAS)) return erro('Escolha uma data até um ano depois deste dia.');
-    const { gravar: mudar } = diasParaAplicar(data, fim, tipo, await estado.ctx());
+    const { gravar: mudar } = diasParaAplicar(data, fim, tipo, await ctxComProposta(Number(data.slice(0, 4)), Number(fim.slice(0, 4))));
     if (!(await gravar(mudar.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo } }))))) {
       return erro(ERRO_GRAVAR);
     }
