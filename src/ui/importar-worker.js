@@ -1,7 +1,8 @@
 // Lê o Excel fora da página (Worker de módulo). O SheetJS 0.18.5 tem falhas conhecidas com ficheiros
 // maliciosos (poluição de protótipos, CVE-2023-30533; expressão regular lenta, CVE-2024-22363):
-// aqui só estragam este worker, que a página termina depois da resposta ou ao fim de 20 s.
-// Recebe o ArrayBuffer; devolve só dados simples: { folhas: [{ ano, marcacoes: [[data, tipo]] }] } ou { erro }.
+// aqui só estragam este worker, que a página termina depois da resposta ou quando o tempo acaba.
+// Recebe o ArrayBuffer. Mensagens, por ordem: { pronto } (o worker arrancou), { carregado } (o SheetJS
+// chegou) e, no fim, só dados simples: { folhas: [{ ano, marcacoes: [[data, tipo]] }] } ou { erro }.
 
 import { lerWorkbook } from '../logica/importar-excel.js';
 
@@ -17,6 +18,8 @@ self.onmessage = async (e) => {
     self.postMessage({ erro: 'carregar' });
     return;
   }
+  // A transferência do SheetJS (só a primeira vez é lenta) conta à parte do tempo de leitura.
+  self.postMessage({ carregado: true });
   try {
     const ler = XLSX.read ?? XLSX.default?.read;
     const folhas = lerWorkbook(ler(new Uint8Array(e.data), { type: 'array' }));
@@ -26,3 +29,6 @@ self.onmessage = async (e) => {
     self.postMessage({ erro: 'ler' });
   }
 };
+
+// Se esta mensagem não chegar antes de um erro, o navegador não corre workers de módulo.
+self.postMessage({ pronto: true });

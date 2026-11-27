@@ -5,17 +5,18 @@ import { estado, garantirAno } from '../app.js';
 import { caminhoAnexo } from '../dados/local.js';
 import { configAno } from '../logica/dias.js';
 import { propostaAno } from '../logica/anos.js';
-import { diaDaSemana, intervalo } from '../logica/datas.js';
+import { diaDaSemana, intervalo, dataValida } from '../logica/datas.js';
 import { euros, paraCent, dataLonga, diaEMes } from '../logica/formato.js';
-import { prepararImportacao } from '../logica/importar-excel.js';
+import { prepararImportacao, folhasValidas } from '../logica/importar-excel.js';
 import { abrirFolha } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
-// o worker carrega o SheetJS da CDN. limiteMs: tempo máximo de leitura (os testes encurtam-no).
-export const opcoesImportacao = { limiteMs: 20000 };
+// o worker carrega o SheetJS da CDN. carregarMs: tempo máximo até o SheetJS chegar; limiteMs: tempo
+// máximo de leitura do ficheiro, depois disso (os testes encurtam-nos).
+export const opcoesImportacao = { carregarMs: 30000, limiteMs: 20000 };
 const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const LIMITE_XLSX = 10 * 1024 * 1024;
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
@@ -23,8 +24,6 @@ const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const dias = (n) => (n === 1 ? '1 dia' : `${n} dias`);
 const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
-const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
-  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const inteiro = (s, max) => (/^\d{1,3}$/.test(String(s).trim()) && Number(s) <= max ? Number(s) : null);
 const ocupar = (botoes, sim) => { for (const b of botoes) { b.setAttribute('aria-busy', String(sim)); b.disabled = sim; } };
 
@@ -502,45 +501,43 @@ async function abrirPagamento(id) {
 // ---------------------------------------------------------------------------
 
 const claro = (texto) => Object.assign(new Error(texto), { claro: true });
-const DATA_MARCACAO = /^\d{4}-\d{2}-\d{2}$/;
-const TIPOS_IMPORTADOS = new Set(['trabalho', 'ferias', 'licenca']);
 
-// O que vem do worker é validado outra vez: só anos, datas e tipos conhecidos.
-function folhasValidas(folhas) {
-  if (!Array.isArray(folhas)) throw claro('Não foi possível ler este ficheiro.');
-  return folhas.map((f) => ({
-    ano: Number(f?.ano),
-    marcacoes: (Array.isArray(f?.marcacoes) ? f.marcacoes : [])
-      .filter((m) => Array.isArray(m) && DATA_MARCACAO.test(m[0]) && TIPOS_IMPORTADOS.has(m[1]) && m[0].startsWith(`${Number(f.ano)}-`))
-      .map(([d, t]) => [String(d), String(t)]),
-  })).filter((f) => Number.isInteger(f.ano) && f.ano >= 2000 && f.ano <= 2100);
-}
+const ERRO_CARREGAR = 'Não foi possível carregar o leitor de Excel. Confirme a ligação à internet e tente outra vez.';
 
-// Lê o ficheiro num Worker novo; termina-o depois da resposta ou ao fim de limiteMs.
+// Lê o ficheiro num Worker novo e termina-o depois da resposta. Dois prazos: carregarMs até o
+// SheetJS chegar da CDN (a rede é que está lenta, não o ficheiro) e limiteMs para ler o ficheiro.
 function lerNoWorker(buffer) {
   return new Promise((ok, ko) => {
+    const naoSuporta = () => claro('Este navegador não consegue ler o Excel aqui. Experimente noutro navegador.');
     let w;
     try {
       w = new Worker(new URL('./importar-worker.js', import.meta.url), { type: 'module' });
     } catch (erro) {
       console.error(erro);
-      ko(claro('Este browser não consegue ler o Excel aqui.'));
+      ko(naoSuporta());
       return;
     }
     let acabou = false;
+    let arrancou = false;
+    let relogio;
     const fim = (fn, v) => { if (acabou) return; acabou = true; clearTimeout(relogio); w.terminate(); fn(v); };
-    const relogio = setTimeout(() => fim(ko, claro('O ficheiro demorou demasiado a ler.')), opcoesImportacao.limiteMs);
+    const prazo = (ms, texto) => { clearTimeout(relogio); relogio = setTimeout(() => fim(ko, claro(texto)), ms); };
+    prazo(opcoesImportacao.carregarMs, 'Não foi possível ler o ficheiro a tempo. Confirme a ligação à internet e tente outra vez.');
     w.onmessage = (e) => {
       const r = e.data ?? {};
-      if (r.erro === 'carregar') fim(ko, claro('Não foi possível carregar o leitor de Excel. Confirme a ligação à internet e tente outra vez.'));
+      if (r.pronto) { arrancou = true; return; }
+      if (r.carregado) { prazo(opcoesImportacao.limiteMs, 'O ficheiro demorou demasiado a ler.'); return; }
+      if (r.erro === 'carregar') fim(ko, claro(ERRO_CARREGAR));
       else if (r.erro) fim(ko, claro('Não foi possível ler este ficheiro. Escolha o Excel do calendário (.xlsx).'));
       else {
-        try { fim(ok, folhasValidas(r.folhas)); } catch (erro) { fim(ko, erro); }
+        const folhas = folhasValidas(r.folhas);
+        fim(folhas ? ok : ko, folhas ?? claro('Não foi possível ler este ficheiro.'));
       }
     };
     w.onerror = (e) => {
       e.preventDefault?.();
-      fim(ko, claro('Não foi possível carregar o leitor de Excel. Confirme a ligação à internet e tente outra vez.'));
+      // Erro antes da primeira mensagem: o worker de módulo nem chegou a correr.
+      fim(ko, arrancou ? claro(ERRO_CARREGAR) : naoSuporta());
     };
     w.postMessage(buffer, [buffer]);
   });
@@ -655,49 +652,59 @@ function montarImportar(caixa) {
     const botoes = [...previa.querySelectorAll('button')];
     if (botoes[0]?.disabled) return;
     // Ocupados antes do primeiro await: dois toques seguidos não importam duas vezes.
+    // Qualquer erro (ler a cópia local, preparar) liberta-os no finally.
     ocupar(botoes, true);
-    const ctx = await estado.ctx();
-    const ops = [];
-    let n = 0;
-    for (const folha of folhas) {
-      const bloco = previa.querySelector(`.importar-ano[data-ano="${folha.ano}"]`);
-      const { cfg, nova, erro } = configDe(ctx, folha.ano, bloco);
-      if (erro) {
-        alerta.textContent = `${folha.ano}: ${erro[1].charAt(0).toLowerCase()}${erro[1].slice(1)}`;
-        ocupar(botoes, false);
-        bloco.querySelector(`[name="${erro[0]}"]`).focus();
+    try {
+      const ops = [];
+      let n = 0;
+      try {
+        const ctx = await estado.ctx();
+        for (const folha of folhas) {
+          const bloco = previa.querySelector(`.importar-ano[data-ano="${folha.ano}"]`);
+          const { cfg, nova, erro } = configDe(ctx, folha.ano, bloco);
+          if (erro) {
+            alerta.textContent = `${folha.ano}: ${erro[1].charAt(0).toLowerCase()}${erro[1].slice(1)}`;
+            ocupar(botoes, false);
+            bloco.querySelector(`[name="${erro[0]}"]`).focus();
+            return;
+          }
+          if (nova) {
+            ops.push({
+              tabela: 'anos',
+              tipo: 'upsert',
+              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval },
+            });
+          }
+          for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {
+            ops.push({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo } });
+            n++;
+          }
+        }
+      } catch (erro) {
+        console.error(erro);
+        alerta.textContent = 'Não foi possível preparar a importação. Nada foi guardado. Tente outra vez.';
         return;
       }
-      if (nova) {
-        ops.push({
-          tabela: 'anos',
-          tipo: 'upsert',
-          linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval },
-        });
+      if (!ops.length) {
+        limpar();
+        estadoTexto.textContent = 'Nada a mudar: o calendário já tem estes dias.';
+        return;
       }
-      for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {
-        ops.push({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo } });
-        n++;
+      try {
+        await estado.sync.aplicarVarias(ops);
+      } catch (erro) {
+        console.error(erro);
+        // Cada linha vai na sua transação: o que ficou, ficou; importar outra vez completa o resto.
+        alerta.textContent = 'A importação não terminou. Escolha o ficheiro outra vez para completar (não duplica).';
+        return;
       }
-    }
-    if (!ops.length) {
       limpar();
-      estadoTexto.textContent = 'Nada a mudar: o calendário já tem estes dias.';
-      return;
-    }
-    try {
-      await estado.sync.aplicarVarias(ops);
-    } catch (erro) {
-      console.error(erro);
-      // Cada linha vai na sua transação: o que ficou, ficou; importar outra vez completa o resto.
-      alerta.textContent = 'A importação não terminou. Escolha o ficheiro outra vez para completar (não duplica).';
+      estadoTexto.textContent = n ? `Importado: ${n === 1 ? '1 dia gravado' : `${n} dias gravados`}.` : 'Importado: só as definições do ano.';
+      escolher.querySelector('input').focus({ preventScroll: true });
+      estado.sincronizar();
+    } finally {
       ocupar(botoes, false);
-      return;
     }
-    limpar();
-    estadoTexto.textContent = n ? `Importado: ${n === 1 ? '1 dia gravado' : `${n} dias gravados`}.` : 'Importado: só as definições do ano.';
-    escolher.querySelector('input').focus({ preventScroll: true });
-    estado.sincronizar();
   }
 }
 
@@ -748,8 +755,8 @@ function montarLigacao(caixa) {
   const acoes = [...caixa.querySelectorAll('.def-acoes button')];
   let pedido = null;
 
-  function perguntar(n) {
-    pedido.mostradas = n;
+  function perguntar(n, ids) {
+    pedido.mostradas = ids;
     const acao = pedido.mudarLigacao ? 'mudar a ligação' : 'terminar a sessão';
     alerta.textContent = n === 1
       ? `Há 1 alteração por enviar. Se ${acao} agora, perde-se.`
@@ -759,12 +766,12 @@ function montarLigacao(caixa) {
     confirmar.querySelector('.nao').focus();
   }
 
-  // aceitar: quantas alterações por enviar a pessoa aceitou perder. Se entretanto houver mais
-  // (outro separador), pergunta outra vez. Sem erro, a página recarrega e nada mais corre aqui.
+  // aceitar: as alterações por enviar (id_local) que a pessoa aceitou perder. Se entretanto houver
+  // outras (outro separador), pergunta outra vez. Sem erro, a página recarrega e nada mais corre aqui.
   async function terminar(aceitar) {
     const r = await estado.terminarSessao({ mudarLigacao: pedido.mudarLigacao, aceitar });
     ocupar([...acoes, ...confirmar.querySelectorAll('button')], false);
-    if (r?.pendentes) perguntar(r.pendentes);
+    if (r?.pendentes) perguntar(r.pendentes, r.ids);
     else if (r?.erro) { confirmar.hidden = true; alerta.textContent = r.erro; }
   }
 
@@ -772,10 +779,10 @@ function montarLigacao(caixa) {
     alerta.textContent = '';
     confirmar.hidden = true;
     ocupar(acoes, true);
-    pedido = { mudarLigacao, botao, mostradas: 0 };
+    pedido = { mudarLigacao, botao, mostradas: [] };
     // Primeiro tenta enviar o que falta (sem esperar mais de 8 s por uma rede lenta).
     await Promise.race([estado.sincronizar().catch(() => {}), new Promise((r) => { setTimeout(r, 8000); })]);
-    await terminar(0);
+    await terminar([]);
   }
 
   caixa.querySelector('.terminar').addEventListener('click', (e) => sair(false, e.currentTarget));

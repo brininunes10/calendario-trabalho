@@ -195,16 +195,18 @@ async function sairParaEntrar() {
 }
 
 // Terminar sessão (ou mudar de ligação, ou sair da demonstração): a cópia local não tem
-// user_id nas chaves, por isso apaga-se toda. aceitar = alterações por enviar que a pessoa aceitou
-// perder; a fila relê-se mesmo antes de apagar (outro separador pode ter acrescentado).
-// Devolve { pendentes } (perguntar outra vez) ou { erro } (nada recarrega); com sucesso, recarrega.
+// user_id nas chaves, por isso apaga-se toda. aceitar = id_local das alterações por enviar que a
+// pessoa aceitou perder; a fila relê-se mesmo antes de apagar (outro separador pode ter acrescentado
+// ou trocado alterações, mesmo que o número fique igual).
+// Devolve { pendentes, ids } (perguntar outra vez) ou { erro } (nada recarrega); com sucesso, recarrega.
 let aSair = false;
-async function terminarSessao({ mudarLigacao = false, aceitar = 0 } = {}) {
+async function terminarSessao({ mudarLigacao = false, aceitar = [] } = {}) {
   if (aSair) return { erro: '' };
   aSair = true;
   try {
-    const n = (await estado.local.fila()).length;
-    if (n > aceitar) return { pendentes: n };
+    const ids = (await estado.local.fila()).map((op) => op.id_local);
+    const aceites = new Set(aceitar);
+    if (ids.some((id) => !aceites.has(id))) return { pendentes: ids.length, ids };
     try {
       await apagarBase(demo ? BASE_DEMO : BASE, estado.local);
     } catch (erro) {

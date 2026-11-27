@@ -86,18 +86,28 @@ test('entrar com email e palavra-passe', async ({ page }) => {
   await expect(olho).toHaveAttribute('aria-pressed', 'false');
   await olho.click();
   await expect(senha).toHaveAttribute('type', 'text');
-  await expect(page.getByRole('button', { name: 'Mostrar palavra-passe' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Mostrar palavra-passe' }).click();
+  // O texto visível não muda (o nome acessível tem de o conter): o estado vai no aria-pressed.
+  await expect(olho).toHaveAttribute('aria-pressed', 'true');
+  await expect(olho).toHaveText('Mostrar');
+  await olho.click();
   await expect(senha).toHaveAttribute('type', 'password');
+  await expect(olho).toHaveAttribute('aria-pressed', 'false');
+  await expect(olho).toHaveText('Mostrar');
 
   await email.fill('alguem@exemplo.pt');
   await senha.fill('errada');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('alert')).toHaveText('Email ou palavra-passe errados.');
 
+  await senha.fill('por-confirmar');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toHaveText('A conta ainda não está confirmada. Confirme-a no painel do Supabase.');
+
   await senha.fill('certa');
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /\d{4}$/ })).toBeVisible();
+  // Depois de entrar, a palavra-passe não fica em nenhum campo da página.
+  await expect(page.locator('input[type="password"], input[name="password"]')).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.__supabaseFalso.entrar.at(-1))).toEqual(
     { email: 'alguem@exemplo.pt', password: 'certa' },
   );

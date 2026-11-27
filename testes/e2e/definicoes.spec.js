@@ -298,6 +298,28 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   expect((await ler(page, 'dias')).find((d) => d.data === '2026-11-30').atualizado_em).toBe(hora);
 });
 
+test('importar: um erro ao preparar liberta os botões e não grava nada', async ({ page }) => {
+  await sheetjsLocal(page);
+  await abrir(page);
+  const imp = page.getByRole('region', { name: 'Importar Excel' });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-30': 'X' } }) });
+  await expect(imp.locator('.importar-resumo')).toContainText('2026: 0 trabalho, 1 férias');
+  // A próxima leitura da cópia local falha uma vez.
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    const original = estado.ctx;
+    estado.ctx = () => { estado.ctx = original; return Promise.reject(new Error('falha inventada')); };
+  });
+  await imp.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(imp.getByRole('alert')).toHaveText('Não foi possível preparar a importação. Nada foi guardado. Tente outra vez.');
+  await expect(imp.getByRole('button', { name: 'Confirmar' })).toBeEnabled();
+  await expect(imp.getByRole('button', { name: 'Cancelar' })).toBeEnabled();
+  expect((await ler(page, 'dias')).find((d) => d.data === '2026-11-30')).toBeUndefined();
+  // Tentar outra vez já funciona.
+  await imp.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(imp.locator('[role="status"]')).toHaveText('Importado: 1 dia gravado.');
+});
+
 test('importar um ficheiro que não é o calendário avisa', async ({ page }) => {
   await sheetjsLocal(page);
   await abrir(page);
@@ -363,6 +385,32 @@ test.describe('sessão e ligação', () => {
     expect(await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('ponto');
   });
 
+  test('Terminar mesmo assim pergunta outra vez se as alterações por enviar mudaram (mesmo com o mesmo número)', async ({ page }) => {
+    await comErroNasLeituras(page, { message: 'falha de exemplo', status: 500 });
+    await abrirComSessao(page);
+    const s = secaoAno(page);
+    await s.getByLabel('Valor diário').fill('7');
+    await s.getByRole('button', { name: 'Guardar' }).click();
+    await expect(page.locator('.sync')).toContainText('alteração');
+    const lig = page.getByRole('region', { name: 'Ligação e sessão' });
+    await lig.getByRole('button', { name: 'Terminar sessão' }).click();
+    await expect(lig.getByRole('alert')).toHaveText('Há 1 alteração por enviar. Se terminar a sessão agora, perde-se.');
+    // Entretanto (outro separador) a alteração mostrada foi enviada e entrou outra: continua a haver 1.
+    await page.evaluate(async () => {
+      const { estado } = await import('/src/app.js');
+      const [op] = await estado.local.fila();
+      await estado.local.tirarDaFila(op.id_local);
+      await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-30', tipo: 'falta' } });
+    });
+    await lig.getByRole('button', { name: 'Terminar mesmo assim' }).click();
+    await expect(lig.getByRole('alert')).toHaveText('Há 1 alteração por enviar. Se terminar a sessão agora, perde-se.');
+    await expect(page.getByRole('heading', { level: 1, name: 'Definições' })).toBeVisible();
+    expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).not.toBeNull();
+    // Com a pergunta nova respondida, sai.
+    await lig.getByRole('button', { name: 'Terminar mesmo assim' }).click();
+    await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  });
+
   test('Mudar ligação volta a pedir o endereço e a chave', async ({ page }) => {
     await abrirComSessao(page);
     await page.getByRole('button', { name: 'Mudar ligação' }).click();
@@ -385,15 +433,41 @@ test('Definições sem deslocação horizontal', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test('importar: o worker que não responde é terminado com uma mensagem clara', async ({ page }) => {
+const XLSX_FALSO = (corpo) => (route) => route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: corpo });
+const encurtar = (page) => page.evaluate(async () => {
+  Object.assign((await import('/src/ui/definicoes.js')).opcoesImportacao, { carregarMs: 800, limiteMs: 800 });
+});
+const umExcel = () => ({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-02': 'V' } }) });
+
+test('importar: o leitor que não chega da rede a tempo não culpa o ficheiro', async ({ page }) => {
   // Um "SheetJS" que nunca acaba de carregar.
-  await page.route(SHEETJS, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: 'await new Promise(() => {}); export const read = null;' }));
+  await page.route(SHEETJS, XLSX_FALSO('await new Promise(() => {}); export const read = null;'));
   await abrir(page);
-  await page.evaluate(async () => { (await import('/src/ui/definicoes.js')).opcoesImportacao.limiteMs = 800; });
+  await encurtar(page);
   const imp = page.getByRole('region', { name: 'Importar Excel' });
-  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-02': 'V' } }) });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles(umExcel());
+  await expect(imp.getByRole('alert')).toHaveText('Não foi possível ler o ficheiro a tempo. Confirme a ligação à internet e tente outra vez.');
+  await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+});
+
+test('importar: o ficheiro que não acaba de ler é terminado com uma mensagem clara', async ({ page }) => {
+  // O leitor chega, mas a leitura nunca termina.
+  await page.route(SHEETJS, XLSX_FALSO('export const read = () => { for (;;) {} };'));
+  await abrir(page);
+  await encurtar(page);
+  const imp = page.getByRole('region', { name: 'Importar Excel' });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles(umExcel());
   await expect(imp.getByRole('alert')).toHaveText('O ficheiro demorou demasiado a ler.');
   await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+});
+
+test('importar: navegador sem workers de módulo recebe uma mensagem própria', async ({ page }) => {
+  await abrir(page);
+  // O worker falha antes de mandar qualquer mensagem (como num navegador que não o consegue correr).
+  await page.route('**/src/ui/importar-worker.js', (route) => route.fulfill({ status: 200, contentType: 'text/javascript', body: 'isto não é javascript (' }));
+  const imp = page.getByRole('region', { name: 'Importar Excel' });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles(umExcel());
+  await expect(imp.getByRole('alert')).toHaveText('Este navegador não consegue ler o Excel aqui. Experimente noutro navegador.');
 });
 
 test('o SheetJS corre num worker, não na página', async ({ page }) => {

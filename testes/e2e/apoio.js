@@ -25,10 +25,12 @@ export function createClient() {
         const s = localStorage.getItem(CHAVE);
         return { data: { session: s ? JSON.parse(s) : null }, error: null };
       },
-      // 'certa' entra; 'sem-rede' simula falha de rede; 'muitas' simula limite de pedidos.
+      // 'certa' entra; 'sem-rede' simula falha de rede; 'muitas' simula limite de pedidos;
+      // 'por-confirmar' simula uma conta criada sem confirmação.
       async signInWithPassword(args) {
         chamadas.entrar.push(args);
         if (args.password === 'sem-rede') return { data: {}, error: { message: 'Failed to fetch' } };
+        if (args.password === 'por-confirmar') return { data: {}, error: { message: 'Email not confirmed', code: 'email_not_confirmed', status: 400 } };
         if (args.password === 'muitas') return { data: {}, error: { message: 'Request rate limit reached', status: 429 } };
         if (args.password !== 'certa') return { data: {}, error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 } };
         const session = { access_token: 'falso', user: { id: 'u', email: args.email } };

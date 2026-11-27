@@ -63,7 +63,10 @@ export function mostrarLigar(raiz, { erro = '' } = {}) {
 function mensagemEntrada(error) {
   const m = String(error?.message ?? '');
   if (/fetch|network|load failed|timeout/i.test(m)) return 'Sem ligação. Tente outra vez quando tiver rede.';
-  if (/invalid login|invalid credentials|invalid_credentials|email not confirmed/i.test(m) || error?.code === 'invalid_credentials') {
+  if (/email not confirmed/i.test(m) || error?.code === 'email_not_confirmed') {
+    return 'A conta ainda não está confirmada. Confirme-a no painel do Supabase.';
+  }
+  if (/invalid login|invalid credentials|invalid_credentials/i.test(m) || error?.code === 'invalid_credentials') {
     return 'Email ou palavra-passe errados.';
   }
   if (/rate limit|too many|security purposes/i.test(error?.message ?? '') || error?.status === 429) {
@@ -104,8 +107,8 @@ export function mostrarEntrar(raiz, auth) {
     olho.addEventListener('click', () => {
       const ver = form.password.type === 'password';
       form.password.type = ver ? 'text' : 'password';
+      // O texto visível e o nome ficam iguais (WCAG 2.5.3); o estado diz-se com aria-pressed.
       olho.setAttribute('aria-pressed', String(ver));
-      olho.textContent = ver ? 'Esconder' : 'Mostrar';
     });
     let aEntrar = false;
     form.addEventListener('submit', async (e) => {
