@@ -54,9 +54,9 @@ O Ponto entra com um código enviado por email, e não com uma ligação. No iPh
 
 1. Abra **Project Settings** → **API** (ou **Data API** e **API Keys**).
 2. Copie o **Project URL** (algo como `https://xxxxxxxx.supabase.co`).
-3. Copie a chave **anon** / **public**.
+3. Copie a chave pública. Nos projetos mais recentes chama-se **Publishable key** e começa por `sb_publishable_`; nos mais antigos chama-se **anon** / **public**. Qualquer uma serve.
 
-A chave `anon` é pública: pode ficar no telemóvel. A chave `service_role` é secreta: nunca a copie para a app nem para o repositório.
+A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A chave `service_role` (ou **Secret key**, `sb_secret_…`) é secreta: nunca a copie para a app nem para o repositório.
 
 ## 5. Criar a sua conta
 
@@ -84,7 +84,7 @@ Um projeto gratuito do Supabase entra em pausa se ficar uma semana sem uso. Para
 1. No GitHub, abra o repositório e vá a **Settings** → **Secrets and variables** → **Actions**.
 2. Carregue em **New repository secret** e crie:
    - `SUPABASE_URL`, com o endereço do projeto;
-   - `SUPABASE_ANON_KEY`, com a chave `anon`.
+   - `SUPABASE_ANON_KEY`, com a chave pública (`anon` ou `sb_publishable_…`).
 
 ## 8. Publicar a app (GitHub Pages)
 

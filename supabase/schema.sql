@@ -90,6 +90,7 @@ create table if not exists public.nota_versoes (
   criada_em timestamptz not null default now(),   -- imposta pelo servidor (trigger)
   criada_no_aparelho timestamptz,
   unique (nota_id, versao),
+  unique (id, nota_id, user_id),             -- alvo da chave composta dos anexos
   -- A versão tem de pertencer à mesma pessoa que a nota.
   foreign key (nota_id, user_id) references public.notas (id, user_id)
 );
@@ -98,7 +99,7 @@ create table if not exists public.anexos (
   id uuid primary key,                       -- gerado no aparelho
   user_id uuid not null default auth.uid(),
   nota_id uuid,
-  versao int,
+  versao_id uuid,                            -- id da versão (nota_versoes.id) em que foi acrescentado
   recibo_ano int,
   recibo_mes int check (recibo_mes between 1 and 12),
   licenca_id uuid,                           -- sem chave estrangeira: a licença pode ser apagada
@@ -110,9 +111,12 @@ create table if not exists public.anexos (
   criado_em timestamptz not null default now(),   -- imposta pelo servidor (trigger)
   criado_no_aparelho timestamptz,
   foreign key (nota_id, user_id) references public.notas (id, user_id),
-  -- Pertence a exatamente uma coisa: nota (+ versão), recibo (ano + mês), licença ou pagamento.
+  -- A versão tem de ser dessa nota e da mesma pessoa. Usa-se o id (gerado no
+  -- aparelho) e não o número, que só o servidor conhece.
+  foreign key (versao_id, nota_id, user_id) references public.nota_versoes (id, nota_id, user_id),
+  -- Pertence a exatamente uma coisa: nota (+ versao_id), recibo (ano + mês), licença ou pagamento.
   check (num_nonnulls(nota_id, recibo_ano, licenca_id, pagamento_id) = 1),
-  check ((nota_id is null) = (versao is null)),
+  check ((nota_id is null) = (versao_id is null)),
   check ((recibo_ano is null) = (recibo_mes is null)),
   -- O ficheiro fica na pasta da própria pessoa: <user_id>/<uuid>-<nome>
   check (split_part(caminho, '/', 1) = user_id::text)

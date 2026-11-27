@@ -151,12 +151,43 @@ test('outra pessoa não vê nem acrescenta versões às notas de A', async () =>
     .rejects.toThrow(/nota inexistente|row-level security/);
 });
 
+const V3 = 'bbbbbbbb-0000-4000-8000-000000000001'; // versão 3 de N1 (teste do reenvio)
+const N2 = 'aaaaaaaa-0000-4000-8000-000000000002';
+
+test('upsert com do update em nota_versoes é recusado', async () => {
+  await como(A, async () => {
+    await expect(q(`insert into nota_versoes (id, nota_id, data, tipo, texto) values ($1, $2, '2026-03-02', 'consulta', 'novo')
+                    on conflict (id) do update set texto = excluded.texto`, [V3, N1])).rejects.toThrow(/permission denied/);
+    expect(await q(`select texto from nota_versoes where id = $1`, [V3])).toEqual([{ texto: 'fila' }]);
+  });
+});
+
+test('anexo de nota: só na própria nota e com uma versão dessa nota', async () => {
+  const anexo = (nota, versao, uid) => q(
+    `insert into anexos (id, nota_id, versao_id, caminho, nome, tipo_mime, tamanho)
+     values (gen_random_uuid(), $1, $2, $3 || '/x-a.jpg', 'a.jpg', 'image/jpeg', 1)`, [nota, versao, uid]);
+  // B não acrescenta anexos à nota de A (nem com a própria pasta, nem fingindo ser A)
+  await expect(como(B, () => anexo(N1, V3, B))).rejects.toThrow(/foreign key/);
+  await expect(como(B, () => q(`insert into anexos (id, user_id, nota_id, versao_id, caminho, nome, tipo_mime, tamanho)
+     values (gen_random_uuid(), $1, $2, $3, $4, 'a.jpg', 'image/jpeg', 1)`, [A, N1, V3, `${A}/x-a.jpg`]))).rejects.toThrow(/row-level security/);
+  await como(A, async () => {
+    await q(`insert into notas (id) values ($1)`, [N2]);
+    // versão de outra nota
+    await expect(anexo(N2, V3, A)).rejects.toThrow(/foreign key/);
+    // versão que não existe
+    await expect(anexo(N1, gen(), A)).rejects.toThrow(/foreign key/);
+    // nota sem versão
+    await expect(anexo(N1, null, A)).rejects.toThrow(/check constraint/);
+  });
+});
+const gen = () => crypto.randomUUID();
+
 test('anexos só inserção', async () => {
   const id = 'cccccccc-0000-4000-8000-000000000001';
   const inserir = () => q(
-    `insert into anexos (id, nota_id, versao, caminho, nome, tipo_mime, tamanho, criado_em, criado_no_aparelho)
-     values ($1, $2, 2, $3, 'baixa.pdf', 'application/pdf', 1234, '2000-01-01', now()) on conflict (id) do nothing returning *`,
-    [id, N1, `${A}/${id}-baixa.pdf`]);
+    `insert into anexos (id, nota_id, versao_id, caminho, nome, tipo_mime, tamanho, criado_em, criado_no_aparelho)
+     values ($1, $2, $4, $3, 'baixa.pdf', 'application/pdf', 1234, '2000-01-01', now()) on conflict (id) do nothing returning *`,
+    [id, N1, `${A}/${id}-baixa.pdf`, V3]);
   await como(A, async () => {
     const [a] = await inserir();
     expect(a.criado_em.getFullYear()).toBeGreaterThanOrEqual(2026);
