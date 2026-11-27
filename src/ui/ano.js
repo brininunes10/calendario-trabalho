@@ -30,6 +30,7 @@ export function mostrarAno(el, { ano }) {
     </ul>
     <section class="ano-tabela-bloco">
       <div class="ano-rolar" role="region" aria-label="Tabela de ${ano}, mês a mês" tabindex="0"></div>
+      <p class="ano-nota">Pagos e diferença: só meses com recibo.</p>
       <p class="ano-dica">Deslize a tabela para ver todas as colunas.</p>
     </section>
   </div>`;
@@ -124,11 +125,13 @@ function desenharTabela(caixa, ano, ctx, t) {
   const valor = configAno(ano, ctx).valor_diario_cent;
   let linhas = '';
   let pagosTotal = 0;
+  let difTotal = 0;
+  let comRecibo = 0;
   for (let m = 1; m <= 12; m++) {
     const tm = t.meses[m - 1];
     const recibo = ctx.recibos.get(chaveMes(ano, m)) ?? null;
     const c = comparacaoRecibo(tm, recibo, valor);
-    if (recibo) pagosTotal += recibo.dias_pagos;
+    if (c.estado !== 'sem_recibo') { pagosTotal += recibo.dias_pagos; difTotal += c.diferencaDias; comRecibo++; }
     linhas += `<tr><th scope="row">${capital(nomeMes(m))}</th><td>${tm.trabalhados}</td><td>${tm.uteisCalendario}</td>`
       + `<td>${recibo ? recibo.dias_pagos : '—'}</td><td class="dif">${textoDiferenca(c)}</td><td>${euros(tm.subsidioCent)}</td></tr>`;
   }
@@ -136,7 +139,7 @@ function desenharTabela(caixa, ano, ctx, t) {
     <caption>Mês a mês em ${ano}</caption>
     <thead><tr><th scope="col">Mês</th><th scope="col">Trabalhados</th><th scope="col">Dias úteis</th><th scope="col">Pagos</th><th scope="col">Diferença</th><th scope="col">Subsídio</th></tr></thead>
     <tbody>${linhas}</tbody>
-    <tfoot><tr><th scope="row">Total</th><td>${t.trabalhados}</td><td>${t.uteisCalendario}</td><td>${pagosTotal}</td><td>—</td><td>${euros(t.subsidioCent)}</td></tr></tfoot>
+    <tfoot><tr><th scope="row">Total</th><td>${t.trabalhados}</td><td>${t.uteisCalendario}</td><td>${comRecibo ? pagosTotal : '—'}</td><td class="dif">${comRecibo ? textoDiferenca({ estado: 'x', diferencaDias: difTotal }) : '—'}</td><td>${euros(t.subsidioCent)}</td></tr></tfoot>
   </table>`;
 }
 

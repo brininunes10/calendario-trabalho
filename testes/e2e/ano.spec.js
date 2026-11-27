@@ -70,7 +70,8 @@ test('tabela mês a mês com valores do calendário de demonstração', async ({
   // Linha de total.
   const total = page.locator('.ano-tabela tfoot tr');
   await expect(total.locator('th')).toHaveText('Total');
-  await expect(total.locator('td')).toHaveText(['195', '210', '22', '—', '1170,00 €']);
+  await expect(total.locator('td')).toHaveText(['195', '210', '22', '+4 dias · pago a mais', '1170,00 €']);
+  await expect(page.locator('.ano-nota')).toHaveText('Pagos e diferença: só meses com recibo.');
   // A diferença não usa cor de alarme: mesma cor do texto normal.
   const c1 = await marco.nth(3).evaluate((e) => getComputedStyle(e).color);
   const c2 = await marco.nth(0).evaluate((e) => getComputedStyle(e).color);
