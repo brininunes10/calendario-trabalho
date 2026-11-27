@@ -1,5 +1,7 @@
 // Sincronização: cada alteração grava logo na cópia local e entra na fila;
-// a fila é enviada por ordem quando há rede e depois puxa-se o que mudou no servidor.
+// a fila é enviada por ordem quando há rede e depois lê-se tudo do servidor
+// (poucas centenas de linhas por ano; ler só "o que mudou desde" perderia
+// edições feitas offline noutro aparelho, que chegam com hora anterior).
 
 import { EDITAVEIS, SO_INSERCAO, TABELAS, chaveDe } from './local.js';
 
@@ -22,7 +24,6 @@ function validar(op) {
 export function criarSync(local, remoto) {
   let n = 0;
   let emCurso = null;
-  let primeira = true;
   const ouvintes = new Set();
   const avisar = () => { for (const fn of ouvintes) { try { fn(); } catch { /* um ouvinte não trava os outros */ } } };
   const contar = async () => { n = (await local.fila()).length; avisar(); };
@@ -30,23 +31,31 @@ export function criarSync(local, remoto) {
 
   async function aplicar(op) {
     validar(op);
+    await pronto;
     const quando = op.criada_no_aparelho ?? agoraIso();
-    const linha = { ...op.linha };
+    let tipo = op.tipo;
+    let linha = { ...op.linha };
+    if (tipo === 'delete') {
+      // Apagar é marcar: vai como upsert com apagado = true e a hora do apagar,
+      // para "ganha a mais recente" valer também contra edições mais antigas.
+      const k = chaveDe(op.tabela, linha);
+      const existente = (await local.ler(op.tabela, { comApagadas: true })).find((l) => chaveDe(op.tabela, l) === k);
+      if (!existente) throw new Error(`${op.tabela}: nada para apagar em ${k}`);
+      linha = { ...existente, ...linha, apagado: true };
+      tipo = 'upsert';
+    } else if (tipo === 'upsert') linha.apagado = false;
     // Sempre a hora desta alteração: uma linha copiada ({...linha, campo}) traz a hora antiga
     // e perderia contra o servidor. Para fixar a hora, passa-se op.criada_no_aparelho.
-    if (op.tipo === 'upsert') linha.atualizado_em = quando;
+    if (tipo === 'upsert') linha.atualizado_em = quando;
     if (op.tipo === 'insert') {
       const campo = op.tabela === 'anexos' ? 'criado_no_aparelho' : 'criada_no_aparelho';
       if (!linha[campo]) linha[campo] = quando;
     }
-    const completa = { tabela: op.tabela, tipo: op.tipo, linha, id_local: op.id_local ?? novoId(), criada_no_aparelho: quando };
+    const completa = { tabela: op.tabela, tipo, linha, id_local: op.id_local ?? novoId(), criada_no_aparelho: quando };
     const ficheiro = op.ficheiro ?? null;
     if (ficheiro && op.tabela !== 'anexos') throw new Error('só os anexos levam ficheiro');
-    await pronto;
-    // Um anexo sem ficheiro no aparelho ficaria partido para sempre: recusa-se já.
-    if (op.tabela === 'anexos' && !ficheiro && !(await local.lerFicheiro(linha.id))) {
-      throw new Error(`anexo ${linha.id} sem ficheiro`);
-    }
+    // Um anexo sem ficheiro ficaria partido para sempre: recusa-se já.
+    if (op.tabela === 'anexos' && !ficheiro) throw new Error(`anexo ${linha.id} sem ficheiro`);
     // Linha, ficheiro e fila na mesma transação: ou fica tudo, ou nada.
     await local.registar(completa, ficheiro);
     await contar();
@@ -76,12 +85,12 @@ export function criarSync(local, remoto) {
     return { enviadas, falhadas: 0 };
   }
 
-  async function juntar({ tabelas }, completo) {
+  async function juntar({ tabelas }) {
     // Linhas com alterações ainda na fila ficam como estão no aparelho.
     const pendentes = new Set((await local.fila()).map((op) => `${op.tabela}:${chaveDe(op.tabela, op.linha)}`));
     for (const [tabela, linhas] of Object.entries(tabelas ?? {})) {
       if (!TABELAS.includes(tabela)) continue;
-      const atuais = new Map((await local.ler(tabela)).map((l) => [chaveDe(tabela, l), l]));
+      const atuais = new Map((await local.ler(tabela, { comApagadas: true })).map((l) => [chaveDe(tabela, l), l]));
       const gravar = [];
       const vistas = new Set();
       for (const l of linhas) {
@@ -93,9 +102,9 @@ export function criarSync(local, remoto) {
         gravar.push(l);
       }
       if (gravar.length) await local.gravar(tabela, gravar);
-      // Numa leitura completa, o que já não existe no servidor foi apagado noutro aparelho.
+      // O que o servidor não tem e não está na fila não existe: sai do aparelho.
       // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
-      if (completo && EDITAVEIS.includes(tabela)) {
+      if (EDITAVEIS.includes(tabela)) {
         const apagar = [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(`${tabela}:${k}`)).map(([, l]) => l);
         if (apagar.length) await local.apagar(tabela, apagar);
       }
@@ -107,14 +116,7 @@ export function criarSync(local, remoto) {
     const r = await enviarFila();
     if (r.falhadas) return r;
     try {
-      // Na primeira vez em cada sessão lê-se tudo: apanha o que foi apagado ou gravado
-      // offline noutro aparelho (com atualizado_em anterior à última leitura).
-      const completo = primeira;
-      const desde = completo ? null : ((await local.lerMeta('desde')) ?? null);
-      const recebido = await remoto.puxar(desde);
-      await juntar(recebido, completo);
-      await local.gravarMeta('desde', recebido.agora);
-      primeira = false;
+      await juntar(await remoto.puxar());
       avisar();
     } catch (erro) {
       return { ...r, erro };
@@ -132,7 +134,7 @@ export function criarSync(local, remoto) {
   };
 }
 
-// Contexto para a lógica dos dias e totais (Tarefa 2).
+// Contexto para a lógica dos dias e totais (Tarefa 2). local.ler já deixa de fora as apagadas.
 export async function ctxDe(local) {
   const [anos, dias, licencas, recibos, pagamentos] = await Promise.all(
     ['anos', 'dias', 'licencas', 'recibos', 'pagamentos'].map((t) => local.ler(t)),

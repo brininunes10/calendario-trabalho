@@ -19,6 +19,14 @@ export const CHAVES = {
 
 export const chaveDe = (tabela, linha) => JSON.stringify(CHAVES[tabela].map((c) => linha[c]));
 
+// Caminho do ficheiro no Storage: <user_id>/<uuid>.<extensão>. Sem o nome original
+// (fica na coluna "nome"): o Storage recusa acentos e espaços no caminho.
+export function caminhoAnexo(user_id, id, nome) {
+  const ponto = nome.lastIndexOf('.');
+  const ext = ponto > 0 ? nome.slice(ponto + 1).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '') : '';
+  return `${user_id}/${id}.${ext || 'bin'}`;
+}
+
 const pedido = (r) => new Promise((ok, ko) => { r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
 const fim = (t) => new Promise((ok, ko) => {
   t.oncomplete = () => ok();
@@ -46,7 +54,6 @@ export async function abrir(nome = 'ponto') {
     }
     db.createObjectStore('fila', { keyPath: 'seq', autoIncrement: true }).createIndex('id_local', 'id_local', { unique: true });
     db.createObjectStore('ficheiros');
-    db.createObjectStore('meta');
   };
   const db = await pedido(r);
   // Pede ao browser para não apagar estes dados quando falta espaço (o Safari apaga sem isto).
@@ -60,15 +67,13 @@ export async function abrir(nome = 'ponto') {
     return resultado instanceof IDBRequest ? resultado.result : resultado;
   }
 
-  function aplicarNaLoja(t, op) {
-    const loja = t.objectStore(tabelaValida(op.tabela));
-    if (op.tipo === 'delete') loja.delete(chaveIdb(op.tabela, op.linha));
-    else loja.put(op.linha);
-  }
-
   return {
     nome,
-    ler: (tabela) => emTransacao(tabelaValida(tabela), 'readonly', (t) => t.objectStore(tabela).getAll()),
+    // Linhas marcadas como apagadas só aparecem com { comApagadas: true } (para a sincronização).
+    ler: async (tabela, { comApagadas = false } = {}) => {
+      const linhas = await emTransacao(tabelaValida(tabela), 'readonly', (t) => t.objectStore(tabela).getAll());
+      return comApagadas ? linhas : linhas.filter((l) => !l.apagado);
+    },
     gravar: (tabela, linhas) => emTransacao(tabelaValida(tabela), 'readwrite', (t) => {
       for (const l of linhas) t.objectStore(tabela).put(l);
     }),
@@ -78,22 +83,18 @@ export async function abrir(nome = 'ponto') {
     // Grava a linha e põe a op na fila na mesma transação: ou ficam as duas, ou nenhuma.
     // Com ficheiro (anexos), também o ficheiro entra na mesma transação.
     registar: (op, ficheiro = null) => emTransacao(ficheiro ? [op.tabela, 'fila', 'ficheiros'] : [op.tabela, 'fila'], 'readwrite', (t) => {
-      aplicarNaLoja(t, op);
+      t.objectStore(tabelaValida(op.tabela)).put(op.linha);
       if (ficheiro) t.objectStore('ficheiros').put(ficheiro, op.linha.id);
       t.objectStore('fila').add(op);
     }),
     fila: async () => (await emTransacao('fila', 'readonly', (t) => t.objectStore('fila').getAll()))
       .map(({ seq, ...op }) => op),
-    porNaFila: (op) => emTransacao('fila', 'readwrite', (t) => { t.objectStore('fila').add(op); }),
     tirarDaFila: (id_local) => emTransacao('fila', 'readwrite', (t) => {
       const loja = t.objectStore('fila');
       const r = loja.index('id_local').getKey(id_local);
       r.onsuccess = () => { if (r.result !== undefined) loja.delete(r.result); };
     }),
-    guardarFicheiro: (id, blob) => emTransacao('ficheiros', 'readwrite', (t) => { t.objectStore('ficheiros').put(blob, id); }),
     lerFicheiro: (id) => emTransacao('ficheiros', 'readonly', (t) => t.objectStore('ficheiros').get(id)),
-    lerMeta: (chave) => emTransacao('meta', 'readonly', (t) => t.objectStore('meta').get(chave)),
-    gravarMeta: (chave, valor) => emTransacao('meta', 'readwrite', (t) => { t.objectStore('meta').put(valor, chave); }),
     fechar: () => db.close(),
   };
 }

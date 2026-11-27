@@ -74,7 +74,7 @@ test('dias só aceita tipos guardáveis', async () => {
     .rejects.toThrow(/check constraint/);
 });
 
-test('dias aceita upsert e delete', async () => {
+test('dias aceita upsert; apagar é marcar e delete é recusado', async () => {
   const upsert = (tipo) => q(
     `insert into dias (data, tipo, atualizado_em) values ('2026-03-05', $1, now())
      on conflict (user_id, data) do update set tipo = excluded.tipo, atualizado_em = excluded.atualizado_em`, [tipo]);
@@ -82,13 +82,18 @@ test('dias aceita upsert e delete', async () => {
     await upsert('ferias');
     await upsert('falta');
     expect(await q(`select tipo from dias where data = '2026-03-05'`)).toEqual([{ tipo: 'falta' }]);
-    await q(`delete from dias where data = '2026-03-05'`);
-    expect(await q(`select * from dias where data = '2026-03-05'`)).toHaveLength(0);
+    expect(await q(`select apagado from dias where data = '2026-03-05'`)).toEqual([{ apagado: false }]);
+    await q(`update dias set apagado = true, atualizado_em = now() where data = '2026-03-05'`);
+    expect(await q(`select apagado from dias where data = '2026-03-05'`)).toEqual([{ apagado: true }]);
+    await expect(q(`delete from dias where data = '2026-03-05'`)).rejects.toThrow(/permission denied/);
   });
   // B não apaga nem altera as linhas de A
-  await como(B, () => q(`delete from dias`));
+  await expect(como(B, () => q(`delete from dias`))).rejects.toThrow(/permission denied/);
   await como(B, () => q(`update dias set tipo = 'falta'`));
-  expect(await como(A, () => q(`select tipo from dias`))).toEqual([{ tipo: 'ferias' }]);
+  expect(await como(A, () => q(`select data::text, tipo, apagado from dias order by data`))).toEqual([
+    { data: '2026-03-02', tipo: 'ferias', apagado: false },
+    { data: '2026-03-05', tipo: 'falta', apagado: true },
+  ]);
 });
 
 test('ninguém pode esvaziar tabelas com truncate', async () => {
@@ -187,7 +192,7 @@ test('anexos só inserção', async () => {
   const inserir = () => q(
     `insert into anexos (id, nota_id, versao_id, caminho, nome, tipo_mime, tamanho, criado_em, criado_no_aparelho)
      values ($1, $2, $4, $3, 'baixa.pdf', 'application/pdf', 1234, '2000-01-01', now()) on conflict (id) do nothing returning *`,
-    [id, N1, `${A}/${id}-baixa.pdf`, V3]);
+    [id, N1, `${A}/${id}.pdf`, V3]);
   await como(A, async () => {
     const [a] = await inserir();
     expect(a.criado_em.getFullYear()).toBeGreaterThanOrEqual(2026);
@@ -225,9 +230,11 @@ test('tabelas editáveis: cada pessoa só mexe nas suas', async () => {
   });
   await como(A, async () => {
     expect(await q(`select dias_pagos from recibos`)).toEqual([{ dias_pagos: 21 }]);
-    await q(`delete from pagamentos`);
-    await q(`delete from licencas`);
-    expect(await q(`select * from licencas`)).toHaveLength(0);
+    for (const t of ['anos', 'recibos', 'licencas', 'pagamentos']) {
+      await expect(q(`delete from ${t}`)).rejects.toThrow(/permission denied/);
+      await q(`update ${t} set apagado = true`);
+      expect(await q(`select apagado from ${t}`)).toEqual([{ apagado: true }]);
+    }
   });
 });
 

@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { somarDias, diaDaSemana, diasDoMes, intervalo, compararDatas } from '../src/logica/datas.js';
+import { somarDias, diaDaSemana, diasDoMes, intervalo } from '../src/logica/datas.js';
 
 test('datas UTC na mudança de hora', () => {
   expect(somarDias('2026-03-28', 1)).toBe('2026-03-29');
@@ -9,10 +9,7 @@ test('datas UTC na mudança de hora', () => {
   expect(diasDoMes(2026, 2)).toHaveLength(28);
 });
 
-test('comparar e extremos', () => {
-  expect(compararDatas('2026-01-01', '2026-01-02')).toBe(-1);
-  expect(compararDatas('2026-01-02', '2026-01-02')).toBe(0);
-  expect(compararDatas('2026-02-01', '2026-01-02')).toBe(1);
+test('extremos', () => {
   expect(diaDaSemana('2026-11-23')).toBe(0);
   expect(diaDaSemana('2026-11-22')).toBe(6);
   expect(diasDoMes(2024, 2)).toHaveLength(29);

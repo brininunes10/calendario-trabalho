@@ -31,7 +31,3 @@ export function intervalo(inicio, fim) {
   for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(d);
   return dias;
 }
-
-export function compararDatas(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}

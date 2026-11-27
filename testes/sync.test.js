@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { test, expect, vi } from 'vitest';
-import { abrir } from '../src/dados/local.js';
+import { abrir, caminhoAnexo } from '../src/dados/local.js';
 import { criarSync, ctxDe } from '../src/dados/sync.js';
 import { criarDemo } from '../src/dados/demo.js';
 import { criarRemoto } from '../src/dados/remoto.js';
@@ -17,7 +17,7 @@ function remotoFalso() {
     chamadas: [],
     async puxar() {
       if (r.semRede) throw new Error('sem rede');
-      return { tabelas: {}, agora: new Date().toISOString() };
+      return { tabelas: {} };
     },
     async enviar(op) {
       if (r.semRede) throw new Error('sem rede');
@@ -51,7 +51,7 @@ test('aplicar grava logo e fica pendente', async () => {
   const remoto = remotoFalso();
   const sync = criarSync(local, remoto);
   await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
-  expect(await local.ler('dias')).toEqual([{ data: '2026-11-05', tipo: 'ferias', atualizado_em: '2026-11-05T10:00:00.000Z' }]);
+  expect(await local.ler('dias')).toEqual([{ data: '2026-11-05', tipo: 'ferias', atualizado_em: '2026-11-05T10:00:00.000Z', apagado: false }]);
   expect(sync.pendentes()).toBe(1);
   expect(remoto.chamadas).toEqual([]);
   // Uma nova instância (app reaberta) vê a mesma fila.
@@ -103,8 +103,7 @@ test('anexo offline enviado depois', async () => {
   const remoto = remotoFalso();
   const sync = criarSync(local, remoto);
   remoto.semRede = true;
-  await local.guardarFicheiro('a1', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
-  await sync.aplicar({ tabela: 'anexos', tipo: 'insert', linha: { id: 'a1', nota_id: 'n1', versao_id: 'v1', caminho: 'u/a1-x.svg', nome: 'x.svg', tipo_mime: 'image/svg+xml', tamanho: 6 } });
+  await sync.aplicar({ ...anexo('a1'), ficheiro: new Blob(['<svg/>'], { type: 'image/svg+xml' }) });
   await sync.sincronizar();
   expect(sync.pendentes()).toBe(1);
   remoto.semRede = false;
@@ -130,7 +129,7 @@ test('conflito em dias: ganha atualizado_em mais recente', async () => {
   await sync.sincronizar();
   remoto.semRede = false;
   await sync.sincronizar();
-  const noServidor = (await servidor.puxar(null)).tabelas.dias.find((d) => d.data === '2026-11-05');
+  const noServidor = (await servidor.puxar()).tabelas.dias.find((d) => d.data === '2026-11-05');
   expect(noServidor.tipo).toBe('falta');
   expect((await local.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('falta');
   // Hora em formatos diferentes (servidor devolve +00:00) compara-se como hora, não como texto.
@@ -163,7 +162,7 @@ test('notas, versões e anexos não se alteram nem apagam', async () => {
   expect(sync.pendentes()).toBe(0);
 });
 
-test('apagar um dia e versão do servidor substitui a local', async () => {
+test('apagar um dia marca-o e versão do servidor substitui a local', async () => {
   const servidor = criarDemo({ vazio: true });
   const local = await nova();
   const sync = criarSync(local, servidor);
@@ -172,11 +171,22 @@ test('apagar um dia e versão do servidor substitui a local', async () => {
   await sync.aplicar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', data: '2026-11-05', tipo: 'outro', texto: 'a' } });
   await sync.sincronizar();
   expect((await local.ler('nota_versoes'))[0].versao).toBe(1);
-  await sync.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' } });
+  await sync.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' }, criada_no_aparelho: '2026-11-05T13:00:00.000Z' });
   expect(await local.ler('dias')).toEqual([]);
+  // Vai como upsert com apagado = true e a hora do apagar.
+  const [op] = await local.fila();
+  expect(op).toMatchObject({ tipo: 'upsert', linha: { data: '2026-11-05', tipo: 'ferias', apagado: true, atualizado_em: '2026-11-05T13:00:00.000Z' } });
   await sync.sincronizar();
-  expect((await servidor.puxar(null)).tabelas.dias).toEqual([]);
+  expect((await servidor.puxar()).tabelas.dias).toMatchObject([{ data: '2026-11-05', apagado: true }]);
   expect(await local.ler('dias')).toEqual([]);
+  expect(await ctxDe(local).then((c) => c.marcacoes.size)).toBe(0);
+  // Marcar outra vez o mesmo dia tira a marca de apagado.
+  await sync.aplicar(dia('2026-11-05', 'falta', '2026-11-05T14:00:00.000Z'));
+  await sync.sincronizar();
+  expect((await servidor.puxar()).tabelas.dias).toMatchObject([{ tipo: 'falta', apagado: false }]);
+  expect((await local.ler('dias'))[0].tipo).toBe('falta');
+  // Apagar o que não existe no aparelho é um erro.
+  await expect(sync.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-01-01' } })).rejects.toThrow(/nada para apagar/);
 });
 
 test('demo + ctxDe dá o calendário sintético', async () => {
@@ -234,6 +244,13 @@ test('remoto: inserções só de acrescentar, sem substituir ficheiros', async (
   await r.enviarFicheiro('u/a1-x.svg', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
   expect(f.log.at(-1)[4]).toMatchObject({ upsert: false, contentType: 'image/svg+xml' });
   await expect(r.enviar({ tabela: 'notas', tipo: 'delete', linha: { id: 'n1' } })).rejects.toThrow();
+  // Não há DELETE em lado nenhum: apagar é um upsert com apagado = true.
+  await expect(r.enviar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' } })).rejects.toThrow();
+  expect(f.log.some((l) => l[1] === 'delete')).toBe(false);
+  await r.enviar({ tabela: 'recibos', tipo: 'upsert', linha: { ano: 2026, mes: 3, dias_pagos: 1, atualizado_em: '2026-11-05T12:00:00.000Z' } });
+  expect(f.log.at(-1)[3]).toEqual({ onConflict: 'user_id,ano,mes' });
+  await r.enviar({ tabela: 'licencas', tipo: 'upsert', linha: { id: 'l1', inicio: '2026-05-04', fim: '2026-05-05', atualizado_em: '2026-11-05T12:00:00.000Z' } });
+  expect(f.log.at(-1)[3]).toEqual({ onConflict: 'id' });
   expect(await r.urlTemporario('u/a1-x.svg')).toMatch(/^assinado:u\/a1-x\.svg:/);
 });
 
@@ -270,7 +287,7 @@ test('editar uma cópia da linha ({...linha}) leva a hora da edição e ganha', 
   remoto.semRede = false;
   await sync.sincronizar();
   expect((await local.ler('dias'))[0].tipo).toBe('falta');
-  expect((await servidor.puxar(null)).tabelas.dias[0]).toMatchObject({ tipo: 'falta', atualizado_em: '2026-11-05T12:00:00.000Z' });
+  expect((await servidor.puxar()).tabelas.dias[0]).toMatchObject({ tipo: 'falta', atualizado_em: '2026-11-05T12:00:00.000Z' });
   // Sem hora na op, usa a de agora (nunca a da linha copiada).
   await sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { ...antiga, tipo: 'ferias' } });
   expect(Date.parse((await local.ler('dias'))[0].atualizado_em)).toBeGreaterThan(Date.parse('2026-11-05T12:00:00.000Z'));
@@ -295,8 +312,10 @@ test('anexo sem ficheiro: recusado ao gravar e trava a fila ao enviar', async ()
   await expect(sync.aplicar(anexo('a3'))).rejects.toThrow(/sem ficheiro/);
   expect(sync.pendentes()).toBe(0);
   // Se mesmo assim chegar à fila sem ficheiro, não se envia a linha nem se tira da fila.
-  await local.porNaFila({ ...anexo('a3'), id_local: 'x1', criada_no_aparelho: '2026-11-05T10:00:00.000Z' });
-  await local.porNaFila({ ...dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'), id_local: 'x2' });
+  await porNaFilaDireto(local.nome, [
+    { ...anexo('a3'), id_local: 'x1', criada_no_aparelho: '2026-11-05T10:00:00.000Z' },
+    { ...dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'), id_local: 'x2' },
+  ]);
   const r = await sync.sincronizar();
   expect(r).toMatchObject({ enviadas: 0, falhadas: 2 });
   expect(r.erro.message).toMatch(/sem ficheiro/);
@@ -304,25 +323,75 @@ test('anexo sem ficheiro: recusado ao gravar e trava a fila ao enviar', async ()
   expect((await local.fila()).map((o) => o.id_local)).toEqual(['x1', 'x2']);
 });
 
-test('apagar um dia mais antigo que o do servidor não apaga', async () => {
+// Escreve na loja "fila" sem passar pela app (simula uma fila estragada).
+function porNaFilaDireto(nome, ops) {
+  return new Promise((ok, ko) => {
+    const r = indexedDB.open(nome);
+    r.onerror = () => ko(r.error);
+    r.onsuccess = () => {
+      const t = r.result.transaction('fila', 'readwrite');
+      for (const op of ops) t.objectStore('fila').add(op);
+      t.oncomplete = () => { r.result.close(); ok(); };
+      t.onerror = () => ko(t.error);
+    };
+  });
+}
+
+test('"Repor" mais recente não é desfeito por uma edição mais antiga enviada depois', async () => {
   const servidor = criarDemo({ vazio: true });
-  await servidor.enviar(dia('2026-11-05', 'ferias', '2026-11-05T11:00:00.000Z'));
-  const local = await nova();
-  const sync = criarSync(local, servidor);
-  await sync.aplicar(apagarDia('2026-11-05', '2026-11-05T10:00:00.000Z'));
-  await sync.sincronizar();
-  expect((await servidor.puxar(null)).tabelas.dias).toHaveLength(1);
-  expect((await local.ler('dias'))[0].tipo).toBe('ferias');
-  await sync.aplicar(apagarDia('2026-11-05', '2026-11-05T12:00:00.000Z'));
-  await sync.sincronizar();
-  expect((await servidor.puxar(null)).tabelas.dias).toEqual([]);
+  const iphone = comRede(servidor);
+  const localI = await nova();
+  const syncI = criarSync(localI, iphone);
+  const localC = await nova();
+  const syncC = criarSync(localC, servidor);
+  await syncC.aplicar(dia('2026-11-05', 'trabalho', '2026-11-05T10:00:00.000Z'));
+  await syncC.sincronizar();
+  await syncI.sincronizar();
+  // 11h: o iPhone, sem rede, muda para férias. 12h: o computador repõe o dia (apaga).
+  iphone.semRede = true;
+  await syncI.aplicar({ ...dia('2026-11-05', 'ferias'), criada_no_aparelho: '2026-11-05T11:00:00.000Z' });
+  await syncC.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' }, criada_no_aparelho: '2026-11-05T12:00:00.000Z' });
+  await syncC.sincronizar();
+  // 13h: o iPhone envia. O apagar das 12h ganha nos dois aparelhos.
+  iphone.semRede = false;
+  await syncI.sincronizar();
+  expect((await servidor.puxar()).tabelas.dias).toMatchObject([{ apagado: true, atualizado_em: '2026-11-05T12:00:00.000Z' }]);
+  expect(await localI.ler('dias')).toEqual([]);
+  await syncC.sincronizar();
+  expect(await localC.ler('dias')).toEqual([]);
+  // Apagar com hora anterior à do servidor não apaga: o dia volta ao aparelho.
+  await syncI.aplicar(dia('2026-11-05', 'falta', '2026-11-05T15:00:00.000Z'));
+  await syncI.sincronizar();
+  await syncC.sincronizar();
+  await syncC.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' }, criada_no_aparelho: '2026-11-05T14:00:00.000Z' });
+  await syncC.sincronizar();
+  expect((await localC.ler('dias'))[0].tipo).toBe('falta');
 });
 
-test('remoto: delete só se for mais recente que o servidor', async () => {
-  const f = clienteFalso({ existente: { atualizado_em: '2026-11-05T11:00:00+00:00' } });
-  const r = await criarRemoto({ url: 'u', chave: 'k', createClient: f.createClient });
-  await r.enviar(apagarDia('2026-11-05', '2026-11-05T10:00:00.000Z'));
-  expect(f.log.some((l) => l[1] === 'delete')).toBe(false);
-  await r.enviar(apagarDia('2026-11-05', '2026-11-05T12:00:00.000Z'));
-  expect(f.log.slice(-2)).toEqual([['dias', 'delete'], ['dias', 'match', { data: '2026-11-05' }]]);
+test('leitura completa: sai do aparelho o que o servidor não tem, exceto o que está na fila', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  // X está no aparelho, sem nada por enviar, e já não existe no servidor.
+  await local.gravar('dias', [{ data: '2026-11-05', tipo: 'falta', atualizado_em: '2026-11-05T10:00:00.000Z', apagado: false }]);
+  await local.gravar('notas', [{ id: 'n-local' }]);
+  // Y é gravado enquanto se lê o servidor: fica na fila e não pode desaparecer.
+  remoto.puxar = async () => {
+    await sync.aplicar(dia('2026-11-06', 'ferias', '2026-11-06T10:00:00.000Z'));
+    return { tabelas: { dias: [], notas: [] } };
+  };
+  await sync.sincronizar();
+  expect((await local.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
+  expect(sync.pendentes()).toBe(1);
+  // Notas nunca saem do aparelho.
+  expect(await local.ler('notas')).toHaveLength(1);
+});
+
+test('caminho do anexo sem o nome original', () => {
+  expect(caminhoAnexo('u1', 'a1', 'Declaração de presença.PDF')).toBe('u1/a1.pdf');
+  expect(caminhoAnexo('u1', 'a1', 'foto.JPÉG')).toBe('u1/a1.jpeg');
+  expect(caminhoAnexo('u1', 'a1', 'sem extensão')).toBe('u1/a1.bin');
+  expect(caminhoAnexo('u1', 'a1', '.oculto')).toBe('u1/a1.bin');
+  expect(caminhoAnexo('u1', 'a1', 'ficha.çã')).toBe('u1/a1.ca');
+  expect(caminhoAnexo('u1', 'a1', 'x.')).toBe('u1/a1.bin');
 });

@@ -1,8 +1,9 @@
 // Modo de demonstração: um "servidor" em memória com dados inventados (nada real).
 // Segue as mesmas regras do Supabase: ganha o atualizado_em mais recente nas
-// tabelas editáveis; notas, versões e anexos só se acrescentam; ficheiros sem substituir.
+// tabelas editáveis (apagar é marcar); notas, versões e anexos só se acrescentam;
+// ficheiros sem substituir.
 
-import { EDITAVEIS, SO_INSERCAO, CHAVES, chaveDe } from './local.js';
+import { EDITAVEIS, SO_INSERCAO, CHAVES, chaveDe, caminhoAnexo } from './local.js';
 import { maisRecente } from './sync.js';
 
 const QUEM = '00000000-0000-4000-8000-000000000000';
@@ -50,29 +51,23 @@ function dadosIniciais() {
     anexos: [{
       id: '55555555-0000-4000-8000-000000000001', user_id: QUEM, nota_id: '33333333-0000-4000-8000-000000000003',
       versao_id: '44444444-0000-4000-8000-000000000004', recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null,
-      caminho: `${QUEM}/55555555-0000-4000-8000-000000000001-declaracao.svg`, nome: 'declaracao.svg', tipo_mime: 'image/svg+xml',
-      tamanho: SVG.length, criado_em: '2026-06-02T18:30:00.000Z', criado_no_aparelho: '2026-06-02T18:30:00.000Z',
+      caminho: caminhoAnexo(QUEM, '55555555-0000-4000-8000-000000000001', 'Declaração de presença.svg'), nome: 'Declaração de presença.svg', tipo_mime: 'image/svg+xml',
+      tamanho: new TextEncoder().encode(SVG).length, criado_em: '2026-06-02T18:30:00.000Z', criado_no_aparelho: '2026-06-02T18:30:00.000Z',
     }],
   };
 }
 
-const HORA = (t) => (EDITAVEIS.includes(t) ? 'atualizado_em' : t === 'anexos' ? 'criado_em' : 'criada_em');
 const copia = (x) => structuredClone(x);
 
 export function criarDemo({ vazio = false } = {}) {
   const inicial = vazio ? {} : dadosIniciais();
-  const tabelas = Object.fromEntries(Object.keys(CHAVES).map((t) => [t, new Map((inicial[t] ?? []).map((l) => [chaveDe(t, l), l]))]));
+  const comColunas = (t, l) => (EDITAVEIS.includes(t) ? { apagado: false, ...l } : l);
+  const tabelas = Object.fromEntries(Object.keys(CHAVES).map((t) => [t, new Map((inicial[t] ?? []).map((l) => [chaveDe(t, l), comColunas(t, l)]))]));
   const ficheiros = new Map(vazio ? [] : [[inicial.anexos[0].caminho, SVG]]);
 
   return {
-    async puxar(desde) {
-      const agora = new Date().toISOString();
-      const limite = desde ? Date.parse(desde) : -Infinity;
-      const out = {};
-      for (const [t, linhas] of Object.entries(tabelas)) {
-        out[t] = copia([...linhas.values()].filter((l) => Date.parse(l[HORA(t)]) > limite));
-      }
-      return { tabelas: out, agora };
+    async puxar() {
+      return { tabelas: Object.fromEntries(Object.entries(tabelas).map(([t, linhas]) => [t, copia([...linhas.values()])])) };
     },
 
     async enviar(op) {
@@ -94,12 +89,10 @@ export function criarDemo({ vazio = false } = {}) {
         linhas.set(k, linha);
         return;
       }
-      if (tipo !== 'upsert' && tipo !== 'delete') throw new Error(`${tabela}: use upsert ou delete`);
+      if (tipo !== 'upsert') throw new Error(`${tabela}: só upsert`);
       const existente = linhas.get(k);
-      const hora = tipo === 'delete' ? op.criada_no_aparelho : linha.atualizado_em;
-      if (existente && maisRecente(existente.atualizado_em, hora)) return;
-      if (tipo === 'delete') { linhas.delete(k); return; }
-      linhas.set(k, { ...existente, ...linha });
+      if (existente && maisRecente(existente.atualizado_em, linha.atualizado_em)) return;
+      linhas.set(k, comColunas(tabela, { ...existente, ...linha }));
     },
 
     async enviarFicheiro(caminho, blob) {

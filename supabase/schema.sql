@@ -62,6 +62,16 @@ create table if not exists public.pagamentos (
   atualizado_em timestamptz not null default now()
 );
 
+-- Apagar uma linha editável é marcá-la (apagado = true, com a hora em atualizado_em).
+-- Assim a regra "ganha a mais recente" vale também para apagar: uma edição antiga
+-- enviada depois não faz voltar uma linha apagada mais tarde. A app ignora as marcadas.
+-- (Em "alter table" para também chegar a bases criadas antes desta coluna.)
+alter table public.anos add column if not exists apagado bool not null default false;
+alter table public.dias add column if not exists apagado bool not null default false;
+alter table public.recibos add column if not exists apagado bool not null default false;
+alter table public.licencas add column if not exists apagado bool not null default false;
+alter table public.pagamentos add column if not exists apagado bool not null default false;
+
 -- ---------------------------------------------------------------------------
 -- Tabelas só de inserção (registo)
 -- ---------------------------------------------------------------------------
@@ -118,7 +128,8 @@ create table if not exists public.anexos (
   check (num_nonnulls(nota_id, recibo_ano, licenca_id, pagamento_id) = 1),
   check ((nota_id is null) = (versao_id is null)),
   check ((recibo_ano is null) = (recibo_mes is null)),
-  -- O ficheiro fica na pasta da própria pessoa: <user_id>/<uuid>-<nome>
+  -- O ficheiro fica na pasta da própria pessoa: <user_id>/<uuid>.<extensão>
+  -- (sem o nome original, que fica em "nome": o Storage recusa acentos no caminho)
   check (split_part(caminho, '/', 1) = user_id::text)
 );
 
@@ -181,11 +192,12 @@ do $$
 declare
   t text;
 begin
-  -- Editáveis: ler, inserir, alterar e apagar as próprias linhas.
+  -- Editáveis: ler, inserir e alterar as próprias linhas. Sem DELETE: apagar é marcar
+  -- (coluna apagado); apagar de vez a marca faria voltar uma edição mais antiga.
   foreach t in array array['anos', 'dias', 'recibos', 'licencas', 'pagamentos'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from public, anon, authenticated', t);
-    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+    execute format('grant select, insert, update on public.%I to authenticated', t);
     execute format('drop policy if exists ler on public.%I', t);
     execute format('drop policy if exists inserir on public.%I', t);
     execute format('drop policy if exists alterar on public.%I', t);
@@ -193,7 +205,6 @@ begin
     execute format('create policy ler on public.%I for select to authenticated using (user_id = auth.uid())', t);
     execute format('create policy inserir on public.%I for insert to authenticated with check (user_id = auth.uid())', t);
     execute format('create policy alterar on public.%I for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
-    execute format('create policy apagar on public.%I for delete to authenticated using (user_id = auth.uid())', t);
   end loop;
 
   -- Só inserção: ler e inserir as próprias linhas. Sem UPDATE, DELETE nem TRUNCATE.
@@ -210,7 +221,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------------------
--- Ficheiros: bucket privado "anexos", caminho <user_id>/<uuid>-<nome>
+-- Ficheiros: bucket privado "anexos", caminho <user_id>/<uuid>.<extensão>
 -- ---------------------------------------------------------------------------
 -- Só regras de inserir e ler, na própria pasta. Sem substituir nem apagar.
 
