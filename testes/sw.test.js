@@ -5,6 +5,7 @@ const ESCOPO = 'https://exemplo.test/ponto/';
 let ouvintes;
 let guardados;
 let respostaDaRede;
+let adicionados;
 
 function respostaFalsa(texto) {
   return { ok: true, texto, clone() { return this; } };
@@ -15,10 +16,11 @@ beforeEach(async () => {
   vi.resetModules();
   ouvintes = {};
   guardados = new Map();
+  adicionados = [];
   const cache = {
     put: async (k, r) => { guardados.set(String(k), r); },
     match: async (k) => guardados.get(String(k)),
-    add: async () => {},
+    add: async (u) => { adicionados.push(String(u)); },
   };
   vi.stubGlobal('self', {
     addEventListener: (nome, fn) => { ouvintes[nome] = fn; },
@@ -87,4 +89,43 @@ test('sem rede: serve a cópia guardada', async () => {
   respostaDaRede = Promise.reject(new TypeError('Failed to fetch'));
   const { resposta } = abrirApp();
   expect((await resposta).texto).toBe('antiga');
+});
+
+test('pedidos da própria app vão à rede sem a cache HTTP do navegador (revalidam)', async () => {
+  respostaDaRede = Promise.resolve(respostaFalsa('nova'));
+  const { resposta } = abrirApp();
+  await resposta;
+  expect(fetch).toHaveBeenCalledWith(expect.anything(), { cache: 'no-cache' });
+});
+
+// A página manda os endereços que carregou antes de o service worker a controlar (primeira visita).
+async function mandar(urls) {
+  const esperas = [];
+  ouvintes.message({ data: { guardar: urls }, waitUntil: (p) => esperas.push(p) });
+  await Promise.all(esperas);
+}
+
+test('primeira visita: guarda os ficheiros da app e do supabase-js com versão fixa; ignora o resto', async () => {
+  guardados.set(`${ESCOPO}src/ui/mes.js`, respostaFalsa('já cá'));
+  await mandar([
+    `${ESCOPO}src/app.js`,
+    `${ESCOPO}src/ui/mes.js`,
+    `${ESCOPO}estilos/app.css`,
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm',
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',
+    'https://exemplo.supabase.co/rest/v1/dias',
+    'https://outro.test/x.js',
+  ]);
+  expect(adicionados).toEqual([
+    `${ESCOPO}src/app.js`,
+    `${ESCOPO}estilos/app.css`,
+    'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm',
+  ]);
+});
+
+test('mensagem sem lista ou com lixo não guarda nada', async () => {
+  await mandar(null);
+  await mandar([42, {}, 'não é endereço']);
+  ouvintes.message({ data: 'olá', waitUntil: () => {} });
+  expect(adicionados).toEqual([]);
 });

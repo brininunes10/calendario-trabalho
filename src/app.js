@@ -18,6 +18,7 @@ import { dataLonga, nomeMes } from './logica/formato.js';
 
 const CONFIG = 'ponto-config';
 const SESSAO = 'ponto-sessao'; // a mesma chave que o remoto.js dá ao supabase-js
+const DONO = 'ponto-dono'; // user_id de quem é a cópia local (as chaves locais não o têm)
 const BASE = 'ponto';
 const BASE_DEMO = 'ponto-demo';
 
@@ -42,11 +43,14 @@ export const estado = {
   leitura: null,
   hoje: () => hojeFixo ?? hojeLocal(),
   ctx: () => ctxDe(estado.local),
-  // user_id da sessão (para o caminho dos anexos no Storage).
+  // user_id da sessão (para o caminho dos anexos no Storage). Sem rede, com o token expirado,
+  // o supabase-js não dá a sessão (não a consegue renovar): serve a que está guardada.
   idPessoa: async () => {
     if (demo) return PESSOA_DEMO;
-    const { data } = await estado.remoto.cliente.auth.getSession();
-    const id = data?.session?.user?.id;
+    const guardada = idGuardado();
+    if (semLigacao() && guardada) return guardada;
+    const { data, error } = await estado.remoto.cliente.auth.getSession().catch((e) => ({ data: {}, error: e }));
+    const id = data?.session?.user?.id ?? (erroDeRede(error) ? guardada : null);
     if (!id) throw new Error('sem sessão');
     return id;
   },
@@ -57,8 +61,13 @@ export const estado = {
     // Um pedido feito a meio de outra sincronização junta-se a ela; o que entrou na fila entretanto vai agora.
     if (!r.falhadas && estado.sync.pendentes() > 0) r = await estado.sync.sincronizar();
     if (r.erro && erroDeSessao(r.erro) && !demo) { await sairParaEntrar(); return r; }
-    // Erros de rede não são erros: o contador de pendentes chega. O resto fica à vista.
-    erroSync = r.erro && !erroDeRede(r.erro) ? { erro: r.erro, envio: r.falhadas > 0, op: r.falhadas > 0 ? r.op ?? null : null } : null;
+    // O servidor recusou a renovação: o supabase-js apagou a sessão e os pedidos vão só com a chave
+    // pública (o servidor responde "permission denied"). Confirma-se aqui, sem rede não conta.
+    if (r.erro && !erroDeRede(r.erro) && !demo && await sessaoPerdida()) { await sairParaEntrar(); return r; }
+    // Erros de rede não são erros: a sincronização fica em pausa e o contador de pendentes chega.
+    // O resto fica à vista.
+    semRede = Boolean(r.erro) && erroDeRede(r.erro);
+    erroSync = r.erro && !semRede ? { erro: r.erro, envio: r.falhadas > 0, op: r.falhadas > 0 ? r.op ?? null : null } : null;
     mostrarSync();
     return r;
   },
@@ -90,6 +99,14 @@ export async function garantirAno(ano) {
 // ---------- Configuração ----------
 
 const lerJson = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const idGuardado = () => lerJson(SESSAO)?.user?.id ?? null;
+const semLigacao = () => globalThis.navigator?.onLine === false;
+
+// Há sessão? Só um "não" do servidor conta (sem rede, o supabase-js também diz que não há).
+async function sessaoPerdida() {
+  const { data, error } = await estado.remoto.cliente.auth.getSession().catch((e) => ({ data: {}, error: e }));
+  return !data?.session && !erroDeRede(error);
+}
 
 function guardarConfig(c) {
   const antes = lerJson(CONFIG);
@@ -123,6 +140,7 @@ const raiz = document.getElementById('app');
 
 async function arrancar() {
   registarServiceWorker();
+  let dono = null;
   const erroFragmento = configDoFragmento();
 
   if (demo) {
@@ -146,17 +164,29 @@ async function arrancar() {
         continue;
       }
       const auth = estado.remoto.cliente.auth;
-      const { data } = await auth.getSession().catch(() => ({ data: {} }));
-      if (data?.session) break;
+      // Sem rede e com sessão guardada: segue para a app com o que está no aparelho. Com o token
+      // de acesso expirado, o supabase-js tentaria renová-lo (e esperava uns 25 s pela rede).
+      // Quando a rede voltar, renova-se sozinho; só um "não" do servidor manda entrar outra vez.
+      if (semLigacao() && idGuardado()) { dono = idGuardado(); break; }
+      const { data, error } = await auth.getSession().catch((e) => ({ data: {}, error: e }));
+      if (data?.session) { dono = data.session.user?.id ?? null; break; }
+      if (erroDeRede(error) && idGuardado()) { dono = idGuardado(); break; }
       try {
-        await mostrarEntrar(raiz, auth);
+        const sessao = await mostrarEntrar(raiz, auth);
+        dono = sessao?.user?.id ?? idGuardado();
         break;
       } catch {
-        // "Mudar a ligação ao Supabase"
+        // "Mudar a ligação ao Supabase": a cópia local é do projeto antigo.
         localStorage.removeItem(CONFIG);
         localStorage.removeItem(SESSAO);
+        await apagarBase(BASE).catch((erro) => console.error(erro)); // se falhar, o DONO apanha-a a seguir
       }
     }
+    // A cópia local é de outra conta (ou de outro projeto): apaga-se antes de abrir, para não ficar
+    // à vista nem seguir para o servidor errado. A mesma conta fica com ela (e com a fila).
+    const antes = localStorage.getItem(DONO);
+    if (dono && antes && antes !== dono) await apagarBase(BASE);
+    if (dono) localStorage.setItem(DONO, dono);
     estado.local = await abrir(BASE);
   }
 
@@ -171,6 +201,7 @@ async function arrancar() {
   // Também ao voltar à app e ao recuperar a rede.
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') estado.sincronizar(); });
   addEventListener('online', () => estado.sincronizar());
+  addEventListener('offline', () => mostrarSync());
 }
 
 // Service worker. Quando uma versão nova toma conta da página, recarrega uma vez
@@ -185,6 +216,14 @@ function registarServiceWorker() {
     location.reload();
   });
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // Primeira visita: o que a página carregou antes de o service worker a controlar não passou por
+  // ele. Manda-lhe esses endereços para os guardar (ele escolhe o que aceita).
+  navigator.serviceWorker.ready.then((reg) => {
+    const urls = performance.getEntriesByType('resource')
+      .filter((e) => !['fetch', 'xmlhttprequest', 'beacon'].includes(e.initiatorType))
+      .map((e) => e.name);
+    reg.active?.postMessage({ guardar: urls });
+  }).catch(() => {});
 }
 
 // Sessão expirada ou inválida: termina a sessão e volta ao ecrã de entrada.
@@ -222,6 +261,7 @@ async function terminarSessao({ mudarLigacao = false, aceitar = [] } = {}) {
     if (!demo) {
       try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
       localStorage.removeItem(SESSAO);
+      localStorage.removeItem(DONO);
       if (mudarLigacao) localStorage.removeItem(CONFIG);
     }
     location.replace(demo ? location.pathname : location.pathname + location.search);
@@ -244,6 +284,7 @@ let principal;
 let conteudo;
 let zonaSync;
 let erroSync = null;
+let semRede = false; // a última sincronização falhou por falta de rede
 let mesVisto = null; // { ano, mes } do último mês mostrado
 let anoVisto = null; // ano da última vista de ano
 
@@ -400,11 +441,12 @@ let ultimoSync = '';
 function mostrarSync() {
   if (!zonaSync || !estado.sync) return;
   const n = estado.sync.pendentes();
+  const pausa = !erroSync && (semRede || semLigacao());
   const titulo = erroSync ? (erroSync.envio ? 'Há uma alteração que não foi enviada' : 'Não foi possível atualizar os dados') : '';
   const texto = erroSync ? explicarErro(erroSync.erro, erroSync.envio) + (n > 1 ? ` ${n} alterações à espera.` : '') : '';
   const tecnico = erroSync ? textoDe(erroSync.erro) : '';
   const op = erroSync?.op ?? null;
-  const chave = `${n}|${titulo}|${texto}|${tecnico}|${op?.id_local ?? ''}`;
+  const chave = `${n}|${pausa}|${titulo}|${texto}|${tecnico}|${op?.id_local ?? ''}`;
   if (chave === ultimoSync) return; // não fecha o detalhe aberto a cada mudança
   ultimoSync = chave;
   if (erroSync) {
@@ -418,8 +460,10 @@ function mostrarSync() {
     zonaSync.querySelector('p').textContent = texto;
     zonaSync.querySelector('.tecnico').textContent = `Detalhe técnico: ${tecnico}`;
     if (descartavel) zonaSync.querySelector('.sync-confirmar p').textContent = `Descartar ${descreverOp(op)}? A alteração perde-se e fica o que está no servidor.`;
-  } else if (n > 0) {
-    zonaSync.innerHTML = `<span class="pendentes">${n === 1 ? '1 alteração por enviar' : `${n} alterações por enviar`}</span>`;
+  } else if (n > 0 || pausa) {
+    const pendentes = n === 0 ? '' : n === 1 ? '1 alteração por enviar' : `${n} alterações por enviar`;
+    zonaSync.innerHTML = `<span class="pendentes"></span>`;
+    zonaSync.firstChild.textContent = [pausa && 'Sem rede: sincronização em pausa', pendentes].filter(Boolean).join(' · ');
   } else {
     zonaSync.textContent = '';
   }

@@ -1,8 +1,23 @@
 import { test, expect } from '@playwright/test';
-import { semRede, comConfig, comSessao, comErroNasLeituras, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
+import { semRede, comConfig, comSessao, comErroNasLeituras, comServidorPendurado, comRenovacao, expirarSessao, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
 
 const DEMO = '/?demo&hoje=2026-11-27';
 const ehIphone = (info) => info.project.name === 'iphone';
+const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+const PAUSA = 'Sem rede: sincronização em pausa';
+
+// Espera até os ficheiros da app (e os extra) estarem na cache do service worker.
+async function esperarCache(page, extra = []) {
+  const urls = ['/', '/src/app.js', '/src/ui/mes.js', '/src/dados/sync.js', '/estilos/app.css', '/estilos/mes.css', ...extra];
+  await expect.poll(() => page.evaluate(async (us) => (await Promise.all(us.map((u) => caches.match(u)))).every(Boolean), urls), { timeout: 10000 }).toBe(true);
+}
+
+const ler = (page, tabela) => page.evaluate(async (t) => (await import('/src/app.js')).estado.local.ler(t), tabela);
+const fila = (page) => page.evaluate(async () => (await import('/src/app.js')).estado.local.fila());
+const marcarFerias = (page, data) => page.evaluate(async (d) => {
+  const { estado } = await import('/src/app.js');
+  await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo: 'ferias' } });
+}, data);
 
 test.beforeEach(async ({ page }) => {
   await semRede(page);
@@ -288,8 +303,82 @@ test('sem rede não é erro: só conta as alterações por enviar', async ({ pag
     await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-23', tipo: 'ferias' } });
     await estado.sincronizar();
   });
-  await expect(page.getByRole('status')).toHaveText('1 alteração por enviar');
+  await expect(page.getByRole('status')).toHaveText(`${PAUSA} · 1 alteração por enviar`);
   await context.setOffline(false);
+});
+
+test('sessão recusada a meio (renovação revogada): volta a Entrar em vez de "não deu permissão"', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.locator('.grelha')).toHaveAttribute('data-pronta', 'sim');
+  // O servidor recusa a renovação: o supabase-js apaga a sessão e passa à chave pública (42501).
+  await page.evaluate(() => localStorage.setItem('falso-refresh', 'recusa'));
+  await expirarSessao(page);
+  await page.evaluate(async () => { (await import('/src/app.js')).estado.sincronizar(); });
+  await expect(page.getByLabel('E-mail')).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+});
+
+test('sessão expirada e renovação recusada pelo servidor ao abrir: pede para entrar', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page, { expirada: true });
+  await comRenovacao(page, 'recusa');
+  await page.goto('/');
+  await expect(page.getByLabel('E-mail')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).toBeNull();
+});
+
+test('sessão expirada e a renovação falha por rede (navigator.onLine diz que há): abre a app em pausa', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page, { expirada: true });
+  await comRenovacao(page, 'rede');
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveText(PAUSA);
+  expect(await page.evaluate(async () => (await import('/src/app.js')).estado.idPessoa())).toBe('u');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).not.toBeNull();
+});
+
+test('outra conta no mesmo aparelho: a cópia local da anterior é apagada; a mesma conta fica com ela', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await comServidorPendurado(page); // a alteração fica na fila
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  await marcarFerias(page, '2026-11-24');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('u');
+
+  const entrarComo = async (email) => {
+    await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
+    await page.reload();
+    await page.getByLabel('E-mail').fill(email);
+    await page.getByLabel('Palavra-passe', { exact: true }).fill('certa');
+    await page.getByRole('button', { name: 'Entrar' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  };
+  // A mesma conta (sessão perdida): as alterações por enviar continuam.
+  await entrarComo('nome@exemplo.pt');
+  expect(await fila(page)).toHaveLength(1);
+  // Outra conta: nada da anterior fica à vista nem segue para o servidor.
+  await entrarComo('outra@exemplo.pt');
+  expect(await fila(page)).toEqual([]);
+  expect(await ler(page, 'dias')).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('v');
+});
+
+test('"Mudar a ligação ao Supabase" no ecrã Entrar apaga a cópia local', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await comServidorPendurado(page);
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+  await marcarFerias(page, '2026-11-24');
+  await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Mudar a ligação ao Supabase' }).click();
+  await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('ponto');
 });
 
 test('folha: em baixo no telemóvel, à direita no computador; Esc fecha', async ({ page }, info) => {
@@ -360,5 +449,44 @@ test.describe('sem rede depois da primeira visita', () => {
     await page.reload();
     await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
     await context.setOffline(false);
+  });
+
+  test('a primeira visita já fica guardada: abre sem rede sem ter recarregado com rede', async ({ page, context }) => {
+    await page.goto(DEMO);
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await esperarCache(page);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await context.setOffline(false);
+  });
+
+  test('sessão expirada sem rede: mostra os dados do aparelho em pausa; com rede renova e envia', async ({ page, context }) => {
+    await semRede(context); // os pedidos do service worker (supabase-js da CDN) só passam pelo context
+    await comConfig(page);
+    await comSessao(page);
+    await page.goto('/?hoje=2026-11-27');
+    await expect(page.locator('.grelha')).toHaveAttribute('data-pronta', 'sim');
+    await esperarCache(page, [SUPABASE_CDN]);
+
+    // Sem rede: marca um dia; uma hora depois (token expirado) volta a abrir a app, ainda sem rede.
+    await context.setOffline(true);
+    await marcarFerias(page, '2026-11-24');
+    await expirarSessao(page);
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
+    await expect(page.locator('.grelha button.dia[aria-label^="24 de novembro,"]')).toHaveAttribute('aria-label', '24 de novembro, Férias');
+    await expect(page.getByRole('status')).toHaveText(`${PAUSA} · 1 alteração por enviar`);
+    await expect(page.getByLabel('E-mail')).toHaveCount(0);
+    // Os anexos também sabem de quem são (caminho no Storage), sem rede.
+    expect(await page.evaluate(async () => (await import('/src/app.js')).estado.idPessoa())).toBe('u');
+
+    // A rede volta: o supabase-js renova a sessão e a fila é enviada.
+    await context.setOffline(false);
+    await expect(page.getByRole('status')).toHaveText('');
+    expect(await fila(page)).toEqual([]);
+    const sessao = await page.evaluate(() => JSON.parse(localStorage.getItem('ponto-sessao')));
+    expect(sessao.access_token).toBe('falso-renovado');
+    expect(sessao.expires_at * 1000).toBeGreaterThan(Date.now());
   });
 });

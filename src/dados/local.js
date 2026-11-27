@@ -56,8 +56,9 @@ export async function abrir(nome = 'ponto') {
     db.createObjectStore('ficheiros');
   };
   const db = await pedido(r);
-  // Outro separador quer apagar a base (terminar sessão): fecha-se esta ligação para não o bloquear.
-  db.onversionchange = () => db.close();
+  // Outro separador quer apagar a base (terminar sessão, outra conta): fecha-se esta ligação para
+  // não o bloquear e recarrega-se, para este separador não ficar a mostrar dados que já não existem.
+  db.onversionchange = () => { db.close(); globalThis.location?.reload?.(); };
   // Pede ao browser para não apagar estes dados quando falta espaço (o Safari apaga sem isto).
   globalThis.navigator?.storage?.persist?.().catch(() => {});
 

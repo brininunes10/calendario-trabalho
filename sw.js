@@ -5,6 +5,8 @@
 //   Ao abrir a app, se a rede demorar mais de 3 s, serve a cópia guardada (e a resposta da rede,
 //   quando chegar, fica na cache para a próxima vez).
 // - API e ficheiros do Supabase: o service worker não lhes toca (os dados vivem no IndexedDB).
+// - Primeira visita: o que a página carregou antes de ele a controlar chega numa mensagem
+//   ({ guardar: [endereços] }) e é guardado aqui, se for da app ou do supabase-js com versão fixa.
 //
 // VERSAO: só é preciso mudar se este ficheiro mudar de forma que obrigue a deitar fora a cache antiga.
 
@@ -34,7 +36,9 @@ self.addEventListener('activate', (e) => {
 // e o que trouxer fica na cache (aoTerminar = e.waitUntil, para o service worker não parar antes).
 async function redePrimeiro(pedido, chave, { esperaMs = 0, aoTerminar } = {}) {
   const cache = await caches.open(CACHE);
-  const rede = fetch(pedido).then(async (resposta) => {
+  // no-cache: revalida com o servidor (ETag) em vez de usar a cache HTTP do navegador, para uma
+  // publicação nova não chegar a meias (app.js novo com um util.js antigo).
+  const rede = fetch(pedido, { cache: 'no-cache' }).then(async (resposta) => {
     if (resposta.ok) await cache.put(chave, resposta.clone());
     return resposta;
   });
@@ -63,6 +67,24 @@ async function cachePrimeiro(pedido) {
   return resposta;
 }
 
+const daCdn = (url) => url.hostname === 'cdn.jsdelivr.net' && /@\d+\.\d+\.\d+/.test(url.pathname);
+
+function guardavel(u) {
+  if (typeof u !== 'string') return false;
+  let url;
+  try { url = new URL(u); } catch { return false; }
+  return url.origin === self.location.origin || daCdn(url);
+}
+
+self.addEventListener('message', (e) => {
+  const urls = Array.isArray(e.data?.guardar) ? e.data.guardar.filter(guardavel) : [];
+  if (!urls.length) return;
+  // Só o que ainda não está guardado; um pedido que falhe não impede os outros.
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(urls.map(async (u) => {
+    if (!(await c.match(u))) await c.add(u);
+  }))));
+});
+
 self.addEventListener('fetch', (e) => {
   const pedido = e.request;
   if (pedido.method !== 'GET') return;
@@ -74,7 +96,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(redePrimeiro(pedido, chave, navegar ? { esperaMs: ESPERA_NAVEGACAO_MS, aoTerminar: (p) => e.waitUntil(p) } : {}));
     return;
   }
-  if (url.hostname === 'cdn.jsdelivr.net' && /@\d+\.\d+\.\d+/.test(url.pathname)) {
+  if (daCdn(url)) {
     e.respondWith(cachePrimeiro(pedido));
   }
   // Tudo o resto (Supabase): pela rede, sem passar por aqui.
