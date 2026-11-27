@@ -41,7 +41,11 @@
 .def-anexos { list-style: none; padding: 0; display: grid; gap: 2px; }
 .def-anexos .ligacao { overflow-wrap: anywhere; text-align: left; }
 .def-preparado { font-size: 14px; font-weight: 600; }
-.def-preparado:empty { display: none; }
+/* aria-live: fica no DOM; vazio, escondido só visualmente. */
+.def-preparado:empty {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+}
 .def-apagar { display: grid; justify-items: center; margin-top: 12px; }
 .def-pergunta { font-size: 15px; text-align: center; margin-bottom: 4px; }
 .def-sim-nao { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }

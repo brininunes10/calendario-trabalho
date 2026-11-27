@@ -6,12 +6,12 @@ import { totaisAno } from './totais.js';
 // deste ano escrita à mão (neste ou noutro aparelho) na regra "ganha a mais recente".
 export const HORA_POR_OMISSAO = new Date(0).toISOString();
 
-// Devolve a linha a criar, ou null. Só se o ano anterior tem linha (encadeado, nunca saltos)
-// e o ano não está mais de um ano à frente de hoje (folhear o futuro não cria anos).
-export function anoNovo(ano, ctx, hoje) {
+// Valores de um ano sem linha, calculados agora a partir do ano anterior (que tem de ter linha).
+// null se já tem linha ou não há ano anterior para copiar.
+export function propostaAno(ano, ctx, hoje) {
   if (ctx.anos.has(ano)) return null;
   const anterior = ctx.anos.get(ano - 1);
-  if (!anterior || ano > Number(hoje.slice(0, 4)) + 1) return null;
+  if (!anterior) return null;
   return {
     ano,
     inicio: `${ano}-01-01`,
@@ -20,4 +20,12 @@ export function anoNovo(ano, ctx, hoje) {
     valor_diario_cent: anterior.valor_diario_cent,
     carnaval: anterior.carnaval,
   };
+}
+
+// Linha a criar sozinha, ou null. Só para anos que já começaram (ano ≤ ano de hoje): antes disso
+// as férias do ano anterior ainda podem mudar e as transitadas ficariam congeladas.
+// Anos futuros mostram a proposta (propostaAno) sem a gravar.
+export function anoNovo(ano, ctx, hoje) {
+  if (ano > Number(hoje.slice(0, 4))) return null;
+  return propostaAno(ano, ctx, hoje);
 }

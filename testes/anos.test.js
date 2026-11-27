@@ -1,33 +1,40 @@
 import { test, expect } from 'vitest';
 import { ctx } from './fixtures/calendario-sintetico.js';
-import { anoNovo, HORA_POR_OMISSAO } from '../src/logica/anos.js';
+import { anoNovo, propostaAno, HORA_POR_OMISSAO } from '../src/logica/anos.js';
 import { pagamentosDoMes } from '../src/logica/totais.js';
 import { prepararImportacao } from '../src/logica/importar-excel.js';
 
 test('ano sem linha: 1/1, 22 dias, valor e Carnaval do ano anterior, transitadas = por gozar', () => {
-  expect(anoNovo(2027, ctx, '2026-11-27')).toEqual({
+  expect(anoNovo(2027, ctx, '2027-01-04')).toEqual({
     ano: 2027, inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600, carnaval: true,
   });
 });
 
 test('Carnaval desligado no ano anterior fica desligado', () => {
   const c = { ...ctx, anos: new Map([[2026, { ...ctx.anos.get(2026), carnaval: false, valor_diario_cent: 650 }]]) };
-  expect(anoNovo(2027, c, '2026-11-27')).toMatchObject({ carnaval: false, valor_diario_cent: 650 });
+  expect(anoNovo(2027, c, '2027-01-04')).toMatchObject({ carnaval: false, valor_diario_cent: 650 });
 });
 
 test('transitadas nunca negativas', () => {
   const muitas = new Map([...ctx.marcacoes]);
   for (let d = 1; d <= 30; d++) muitas.set(`2026-06-${String(d).padStart(2, '0')}`, 'ferias');
-  expect(anoNovo(2027, { ...ctx, marcacoes: muitas }, '2026-11-27').ferias_transitadas).toBe(0);
+  expect(anoNovo(2027, { ...ctx, marcacoes: muitas }, '2027-01-04').ferias_transitadas).toBe(0);
 });
 
-test('não cria: já existe, sem ano anterior, ou longe no futuro', () => {
+test('não cria: já existe, sem ano anterior, ou ano ainda por chegar', () => {
   expect(anoNovo(2026, ctx, '2026-11-27')).toBeNull();
   expect(anoNovo(2025, ctx, '2026-11-27')).toBeNull();
-  expect(anoNovo(2028, ctx, '2026-11-27')).toBeNull(); // 2027 ainda não tem linha
-  const com2027 = { ...ctx, anos: new Map([...ctx.anos, [2027, { ...ctx.anos.get(2026), ano: 2027 }]]) };
-  expect(anoNovo(2028, com2027, '2026-11-27')).toBeNull(); // mais de um ano à frente de hoje
-  expect(anoNovo(2028, com2027, '2027-03-01')).not.toBeNull();
+  expect(anoNovo(2028, ctx, '2028-01-04')).toBeNull(); // 2027 ainda não tem linha
+  // 2027 visto em novembro de 2026: as férias de 2026 ainda podem mudar, não se congela nada.
+  expect(anoNovo(2027, ctx, '2026-11-27')).toBeNull();
+  expect(anoNovo(2027, ctx, '2027-01-01')).not.toBeNull();
+});
+
+test('proposta para um ano futuro: os mesmos valores, calculados na hora e sem gravar', () => {
+  expect(propostaAno(2027, ctx, '2026-11-27')).toMatchObject({ inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600 });
+  const mais = { ...ctx, marcacoes: new Map([...ctx.marcacoes, ['2026-12-28', 'ferias']]) };
+  expect(propostaAno(2027, mais, '2026-11-27').ferias_transitadas).toBe(13);
+  expect(propostaAno(2025, ctx, '2026-11-27')).toBeNull();
 });
 
 test('a linha criada sozinha perde contra qualquer outra', () => {

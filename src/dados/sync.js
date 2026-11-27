@@ -100,29 +100,31 @@ export function criarSync(local, remoto) {
     return { enviadas, falhadas: 0 };
   }
 
+  // Junta o que veio do servidor, tabela a tabela. A decisão (o que está na fila fica como está;
+  // nas editáveis ganha o mais recente e sai o que o servidor não tem) corre dentro da mesma
+  // transação que grava (local.trocar): uma alteração feita a meio entra antes ou depois, nunca no meio.
   async function juntar({ tabelas }) {
-    // Linhas com alterações ainda na fila ficam como estão no aparelho.
-    const pendentes = new Set((await local.fila()).map((op) => `${op.tabela}:${chaveDe(op.tabela, op.linha)}`));
     for (const [tabela, linhas] of Object.entries(tabelas ?? {})) {
       if (!TABELAS.includes(tabela)) continue;
-      const atuais = new Map((await local.ler(tabela, { comApagadas: true })).map((l) => [chaveDe(tabela, l), l]));
-      const gravar = [];
-      const vistas = new Set();
-      for (const l of linhas) {
-        const k = chaveDe(tabela, l);
-        vistas.add(k);
-        if (pendentes.has(`${tabela}:${k}`)) continue;
-        const aqui = atuais.get(k);
-        if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
-        gravar.push(l);
-      }
-      if (gravar.length) await local.gravar(tabela, gravar);
-      // O que o servidor não tem e não está na fila não existe: sai do aparelho.
-      // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
-      if (EDITAVEIS.includes(tabela)) {
-        const apagar = [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(`${tabela}:${k}`)).map(([, l]) => l);
-        if (apagar.length) await local.apagar(tabela, apagar);
-      }
+      await local.trocar(tabela, (fila, locais) => {
+        const pendentes = new Set(fila.filter((op) => op.tabela === tabela).map((op) => chaveDe(tabela, op.linha)));
+        const atuais = new Map(locais.map((l) => [chaveDe(tabela, l), l]));
+        const gravar = [];
+        const vistas = new Set();
+        for (const l of linhas) {
+          const k = chaveDe(tabela, l);
+          vistas.add(k);
+          if (pendentes.has(k)) continue;
+          const aqui = atuais.get(k);
+          if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
+          gravar.push(l);
+        }
+        // O que o servidor não tem e não está na fila não existe: sai do aparelho.
+        // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
+        const apagar = EDITAVEIS.includes(tabela)
+          ? [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(k)).map(([, l]) => l) : [];
+        return { gravar, apagar };
+      });
     }
   }
 

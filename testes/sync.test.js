@@ -410,3 +410,44 @@ test('caminho do anexo sem o nome original', () => {
   expect(caminhoAnexo('u1', 'a1', 'ficha.çã')).toBe('u1/a1.ca');
   expect(caminhoAnexo('u1', 'a1', 'x.')).toBe('u1/a1.bin');
 });
+
+// Uma alteração feita a meio da leitura do servidor (entre ler o aparelho e gravar o que veio)
+// não pode ser apagada nem substituída pela linha do servidor.
+function localComAlteracaoAMeio(local, quando, fazer) {
+  let feito = false;
+  const aMeio = (original) => async (tabela, ...resto) => {
+    const vigiar = tabela === 'dias' && !feito && (original !== local.ler || resto[0]?.comApagadas);
+    if (!vigiar) return original(tabela, ...resto);
+    feito = true;
+    if (quando === 'antes') { await fazer(); return original(tabela, ...resto); }
+    const r = original(tabela, ...resto);
+    await fazer();
+    return r;
+  };
+  return { ...local, ler: aMeio(local.ler), ...(local.trocar ? { trocar: aMeio(local.trocar) } : {}) };
+}
+
+test('alteração feita durante a leitura do servidor sobrevive (não é substituída)', async () => {
+  const base = await nova();
+  const remoto = remotoFalso();
+  remoto.puxar = async () => ({ tabelas: { dias: [{ data: '2026-11-05', tipo: 'trabalho', atualizado_em: '2026-01-01T00:00:00.000Z', apagado: false }] } });
+  let sync;
+  const local = localComAlteracaoAMeio(base, 'depois', () => sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-20T10:00:00.000Z')));
+  sync = criarSync(local, remoto);
+  await sync.pronto;
+  await sync.sincronizar();
+  expect((await base.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('ferias');
+  expect(sync.pendentes()).toBe(1);
+});
+
+test('linha criada durante a leitura do servidor não é apagada', async () => {
+  const base = await nova();
+  const remoto = remotoFalso();
+  remoto.puxar = async () => ({ tabelas: { dias: [] } });
+  let sync;
+  const local = localComAlteracaoAMeio(base, 'antes', () => sync.aplicar(dia('2026-11-06', 'ferias', '2026-11-20T10:00:00.000Z')));
+  sync = criarSync(local, remoto);
+  await sync.pronto;
+  await sync.sincronizar();
+  expect((await base.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
+});

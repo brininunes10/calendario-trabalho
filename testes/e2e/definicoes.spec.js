@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { test, expect } from '@playwright/test';
-import { semRede, comSessao, comErroNasLeituras, tamanhosDosCampos, CONFIG } from './apoio.js';
+import { semRede, comSessao, comErroNasLeituras, comServidorPendurado, tamanhosDosCampos, CONFIG } from './apoio.js';
 import { diasDoMes, diaDaSemana } from '../../src/logica/datas.js';
 
 const XLSX = createRequire(import.meta.url)('xlsx');
@@ -110,20 +110,34 @@ test('por ano: início, férias, transitadas, valor diário ("6" e "6,00") e Car
   await expect(page.locator('.ferias-linha').filter({ hasText: 'Direito' })).toContainText('23');
 });
 
-test('abrir um ano sem linha (2027) cria-o com os valores de 2026 e as férias por gozar', async ({ page }) => {
+test('ano futuro (2027 visto em 2026): proposta calculada na hora, sem gravar', async ({ page }) => {
   await abrir(page);
   expect((await ler(page, 'anos')).map((a) => a.ano)).toEqual([2026]);
   await secaoAno(page).getByRole('button', { name: 'Ano seguinte' }).click();
   const s = secaoAno(page);
   await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
+  await expect(s).toContainText('Valores propostos a partir de 2026');
   await expect(s.getByLabel('Data de início')).toHaveValue('2027-01-01');
   await expect(s.getByLabel('Dias de férias')).toHaveValue('22');
   await expect(s.getByLabel('Férias transitadas')).toHaveValue('14');
   await expect(s.getByLabel('Valor diário')).toHaveValue('6,00');
   await expect(s.getByLabel(/Carnaval/)).toBeChecked();
+  // Folhear o Ano e o Mês de 2027 também não grava nada.
+  await page.evaluate(async () => (await import('/src/app.js')).irPara('ano', { ano: 2027 }));
+  await expect(page.locator('.ano-ecra')).toHaveAttribute('data-ano', '2027');
+  await page.waitForTimeout(200);
+  expect((await ler(page, 'anos')).map((a) => a.ano)).toEqual([2026]);
+});
+
+test('abrir um ano já começado sem linha (2027, em janeiro de 2027) cria-o com os valores de 2026', async ({ page }) => {
+  await abrir(page, '/?demo&hoje=2027-01-10');
+  const s = secaoAno(page);
+  await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
   await expect.poll(async () => (await ler(page, 'anos')).find((a) => a.ano === 2027)).toMatchObject({
     inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600, carnaval: true,
   });
+  await expect(s.getByLabel('Férias transitadas')).toHaveValue('14');
+  await expect(s).not.toContainText('ainda não tem definições');
   // Criada com hora antiga: qualquer linha deste ano vinda de outro aparelho ganha.
   const a = (await ler(page, 'anos')).find((x) => x.ano === 2027);
   expect(Date.parse(a.atualizado_em)).toBe(0);
@@ -131,9 +145,23 @@ test('abrir um ano sem linha (2027) cria-o com os valores de 2026 e as férias p
   await s.getByRole('button', { name: 'Ano anterior' }).click();
   await s.getByRole('button', { name: 'Ano anterior' }).click();
   await expect(s.getByRole('heading', { name: 'Ano de 2025' })).toBeVisible();
-  await expect(s).toContainText('Este ano ainda não tem definições.');
+  await expect(s).toContainText('Este ano ainda não tem definições. Confirme os valores e guarde.');
   await expect(s.getByLabel('Data de início')).toHaveValue('2025-01-01');
   expect((await ler(page, 'anos')).map((x) => x.ano).sort()).toEqual([2026, 2027]);
+});
+
+test('mudar de ano com alterações por guardar avisa primeiro', async ({ page }) => {
+  await abrir(page);
+  const s = secaoAno(page);
+  await s.getByLabel('Valor diário').fill('7');
+  await s.getByRole('button', { name: 'Ano seguinte' }).click();
+  await expect(s.getByRole('alert')).toHaveText('Há alterações por guardar em 2026. Guarde-as, ou toque outra vez na seta para as descartar.');
+  await expect(s.getByRole('heading', { name: 'Ano de 2026' })).toBeVisible();
+  await expect(s.getByLabel('Valor diário')).toHaveValue('7');
+  await s.getByRole('button', { name: 'Ano seguinte' }).click();
+  await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
+  await s.getByRole('button', { name: 'Ano anterior' }).click();
+  await expect(s.getByLabel('Valor diário')).toHaveValue('6,00');
 });
 
 test('licenças: criar um período com comprovativo põe os dias úteis como Licença no Mês; apagar tira', async ({ page }) => {
@@ -355,4 +383,56 @@ test('demonstração: sem ligação para mostrar, com saída da demonstração',
 test('Definições sem deslocação horizontal', async ({ page }) => {
   await abrir(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+});
+
+test('importar: o worker que não responde é terminado com uma mensagem clara', async ({ page }) => {
+  // Um "SheetJS" que nunca acaba de carregar.
+  await page.route(SHEETJS, (route) => route.fulfill({ status: 200, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: 'await new Promise(() => {}); export const read = null;' }));
+  await abrir(page);
+  await page.evaluate(async () => { (await import('/src/ui/definicoes.js')).opcoesImportacao.limiteMs = 800; });
+  const imp = page.getByRole('region', { name: 'Importar Excel' });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-02': 'V' } }) });
+  await expect(imp.getByRole('alert')).toHaveText('O ficheiro demorou demasiado a ler.');
+  await expect(imp.getByRole('button', { name: 'Confirmar' })).toHaveCount(0);
+});
+
+test('o SheetJS corre num worker, não na página', async ({ page }) => {
+  await sheetjsLocal(page);
+  await abrir(page);
+  const imp = page.getByRole('region', { name: 'Importar Excel' });
+  await imp.getByLabel('Escolher ficheiro do Excel').setInputFiles({ name: 'c.xlsx', mimeType: 'application/octet-stream', buffer: excel({ 2026: { '2026-11-02': 'V' } }) });
+  await expect(imp.locator('.importar-resumo')).toContainText('2026: 1 trabalho');
+  // Na página não há sinal do SheetJS (nem módulo carregado, nem global).
+  const naPagina = await page.evaluate(() => performance.getEntriesByType('resource').some((r) => r.name.includes('xlsx@')) || 'XLSX' in globalThis);
+  expect(naPagina).toBe(false);
+});
+
+test('sair com a base aberta noutro separador: avisa e não recarrega', async ({ page }) => {
+  await abrir(page);
+  // Uma ligação antiga, sem onversionchange, como a de um separador com uma versão anterior.
+  await page.evaluate(() => new Promise((ok) => { const r = indexedDB.open('ponto-demo'); r.onsuccess = () => { globalThis.__presa = r.result; ok(); }; }));
+  const lig = page.getByRole('region', { name: 'Ligação e sessão' });
+  await lig.getByRole('button', { name: 'Sair da demonstração' }).click();
+  await expect(lig.getByRole('alert')).toContainText('aberto noutro separador');
+  await expect(lig.getByRole('button', { name: 'Sair da demonstração' })).toBeEnabled();
+  expect(new URL(page.url()).search).toContain('demo');
+});
+
+test('Definições aparecem logo, sem esperar pela primeira leitura do servidor', async ({ page }) => {
+  await page.addInitScript((v) => {
+    if (sessionStorage.getItem('config-posta')) return;
+    sessionStorage.setItem('config-posta', '1');
+    localStorage.setItem('ponto-config', v);
+  }, JSON.stringify(CONFIG));
+  await comSessao(page);
+  await comServidorPendurado(page);
+  await page.goto('/?hoje=2026-11-27');
+  await page.locator('a[data-secao="definicoes"]:visible').click();
+  const s = secaoAno(page);
+  await expect(s.getByRole('heading', { name: 'Ano de 2026' })).toBeVisible();
+  await expect(s.getByLabel('Data de início')).toHaveValue('2026-01-01');
+  await expect(ecra(page)).toHaveAttribute('data-pronta', 'não');
+  await s.getByRole('button', { name: 'Ano seguinte' }).click();
+  await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Licenças' })).toContainText('Sem licenças registadas.');
 });

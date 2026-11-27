@@ -195,22 +195,37 @@ async function sairParaEntrar() {
 }
 
 // Terminar sessão (ou mudar de ligação, ou sair da demonstração): a cópia local não tem
-// user_id nas chaves, por isso apaga-se toda; quem pede avisa antes das alterações por enviar.
+// user_id nas chaves, por isso apaga-se toda. aceitar = alterações por enviar que a pessoa aceitou
+// perder; a fila relê-se mesmo antes de apagar (outro separador pode ter acrescentado).
+// Devolve { pendentes } (perguntar outra vez) ou { erro } (nada recarrega); com sucesso, recarrega.
 let aSair = false;
-async function terminarSessao({ mudarLigacao = false } = {}) {
-  if (aSair) return;
+async function terminarSessao({ mudarLigacao = false, aceitar = 0 } = {}) {
+  if (aSair) return { erro: '' };
   aSair = true;
-  if (!demo) {
-    try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
-    localStorage.removeItem(SESSAO);
-    if (mudarLigacao) localStorage.removeItem(CONFIG);
-  }
   try {
-    await apagarBase(demo ? BASE_DEMO : BASE, estado.local);
-  } catch (erro) {
-    console.error(erro);
+    const n = (await estado.local.fila()).length;
+    if (n > aceitar) return { pendentes: n };
+    try {
+      await apagarBase(demo ? BASE_DEMO : BASE, estado.local);
+    } catch (erro) {
+      console.error(erro);
+      return {
+        erro: erro?.bloqueada
+          ? 'Não foi possível apagar os dados deste aparelho: o Ponto está aberto noutro separador. Feche-o e recarregue esta página.'
+          : 'Não foi possível apagar os dados deste aparelho. Recarregue a página e tente outra vez.',
+      };
+    }
+    // Só depois de apagar: se apagar falhar, a sessão continua (não fica uma cópia sem dona).
+    if (!demo) {
+      try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+      localStorage.removeItem(SESSAO);
+      if (mudarLigacao) localStorage.removeItem(CONFIG);
+    }
+    location.replace(demo ? location.pathname : location.pathname + location.search);
+    return null;
+  } finally {
+    aSair = false;
   }
-  location.replace(demo ? location.pathname : location.pathname + location.search);
 }
 
 // ---------- Shell e navegação ----------

@@ -10,6 +10,8 @@ function consulta() {
     maybeSingle: () => Promise.resolve({ data: null, error: null }),
     // localStorage 'falso-select-erro' = {message, code, status}: as leituras falham com esse erro.
     then: (ok, ko) => {
+      // localStorage 'falso-pendurado': o servidor nunca responde.
+      if (localStorage.getItem('falso-pendurado')) return new Promise(() => {});
       const erro = JSON.parse(localStorage.getItem('falso-select-erro') ?? 'null');
       return Promise.resolve(erro ? { data: null, error: erro } : { data: [], error: null }).then(ok, ko);
     },
@@ -79,4 +81,9 @@ export async function comErroNasLeituras(page, erro) {
 // Todos os campos com letra de pelo menos 16 px (senão o iOS amplia a página).
 export async function tamanhosDosCampos(page) {
   return page.$$eval('input, textarea, select', (els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
+}
+
+// O servidor nunca responde (a primeira leitura fica pendurada).
+export async function comServidorPendurado(page) {
+  await page.addInitScript(() => localStorage.setItem('falso-pendurado', '1'));
 }
