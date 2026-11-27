@@ -295,3 +295,23 @@ test('← → com foco num dia: o mesmo dia fica com o foco no mês novo', async
   await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-10');
   await expect(dia(page, '30 de outubro')).toBeFocused();
 });
+
+test('recibo: só fotografia ou PDF; fotografia passa a JPEG reduzido', async ({ page }) => {
+  await abrir(page);
+  await page.getByRole('button', { name: 'Registar recibo' }).click();
+  const folha = page.getByRole('dialog', { name: 'Recibo de novembro' });
+  const anexo = folha.getByLabel('Anexo (opcional)');
+  expect(await anexo.getAttribute('accept')).toBe('image/jpeg,image/png,image/heic,image/heif,image/webp,application/pdf');
+  await folha.getByLabel('Dias pagos').fill('21');
+  await anexo.setInputFiles({ name: 'pagina.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') });
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(folha.getByRole('alert')).toContainText('Este tipo de ficheiro não é aceite');
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await anexo.setInputFiles({ name: 'recibo.png', mimeType: 'image/png', buffer: png });
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(folha).toHaveCount(0);
+  const anexos = await page.evaluate(async () => (await (await import('/src/app.js')).estado.local.ler('anexos')).filter((a) => a.recibo_mes === 11));
+  expect(anexos).toHaveLength(1);
+  expect(anexos[0]).toMatchObject({ nome: 'recibo.jpg', tipo_mime: 'image/jpeg' });
+  expect(anexos[0].caminho).toMatch(/\.jpg$/);
+});

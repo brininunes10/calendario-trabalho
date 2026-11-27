@@ -2,7 +2,7 @@
 
 import { estado } from '../app.js';
 import { notasAtuais, TIPOS_NOTA } from '../logica/notas.js';
-import { nomeMes, diaEMes } from '../logica/formato.js';
+import { nomeMes, diaEMes, euros } from '../logica/formato.js';
 import { abrirNota } from './nota.js';
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -19,6 +19,15 @@ export function aparencia(e) {
     case 'fim_de_semana': return { classe: 'we', nome: 'Fim de semana', rotulo: '' };
     default: return { classe: 'fora', nome: 'Antes do início', rotulo: '' };
   }
+}
+
+// Linha do resumo do mês/ano (spec 9): "2 dias trabalhados durante a licença · pagos à parte: 2 dias (12,00 €)".
+// Vazia quando não há nem dias trabalhados na licença nem pagamentos à parte.
+export function linhaLicenca(trabalhados, pagos) {
+  if (!trabalhados && !pagos.dias && !pagos.cent) return '';
+  const t = `${trabalhados} ${trabalhados === 1 ? 'dia trabalhado' : 'dias trabalhados'} durante a licença`;
+  const p = `pagos à parte: ${pagos.dias === 1 ? '1 dia' : `${pagos.dias} dias`} (${euros(pagos.cent)})`;
+  return `<p class="na-licenca">${t} · ${p}</p>`;
 }
 
 // Data e hora no fuso do aparelho: '27/11/2026, 14:05'.

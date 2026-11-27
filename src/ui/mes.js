@@ -4,11 +4,11 @@
 import { estado, irPara } from '../app.js';
 import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
-import { totaisMes, totaisAno, comparacaoRecibo } from '../logica/totais.js';
+import { totaisMes, totaisAno, comparacaoRecibo, pagamentosDoMes } from '../logica/totais.js';
 import { euros, nomeMes, nomeDia, diaEMes } from '../logica/formato.js';
 import { abrirDia } from './dia.js';
 import { abrirRecibo } from './recibo.js';
-import { esc, aparencia, lerNotas, cartaoNota } from './util.js';
+import { esc, aparencia, lerNotas, cartaoNota, linhaLicenca } from './util.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -136,8 +136,7 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
   const valor = configAno(ano, ctx).valor_diario_cent;
   const recibo = ctx.recibos.get(`${ano}-${String(mes).padStart(2, '0')}`) ?? null;
   const c = comparacaoRecibo(tm, recibo, valor);
-  const naLicenca = tm.trabalhadosNaLicenca
-    ? `<p class="na-licenca">${dias(tm.trabalhadosNaLicenca)} ${tm.trabalhadosNaLicenca === 1 ? 'trabalhado' : 'trabalhados'} durante a licença</p>` : '';
+  const naLicenca = linhaLicenca(tm.trabalhadosNaLicenca, pagamentosDoMes(ano, mes, ctx));
   // O botão do recibo pode ter o foco (ao voltar da folha): continua com ele depois de redesenhar.
   const tinhaFoco = caixa.contains(document.activeElement);
   caixa.innerHTML = `<div class="numeros">

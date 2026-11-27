@@ -5,7 +5,7 @@ import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisAno, comparacaoRecibo } from '../logica/totais.js';
 import { euros, nomeMes } from '../logica/formato.js';
-import { esc, aparencia } from './util.js';
+import { esc, aparencia, linhaLicenca } from './util.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -81,10 +81,7 @@ function desenharAviso(lugar, t) {
 }
 
 function desenharResumo(caixa, t) {
-  const naLicenca = t.trabalhadosNaLicenca
-    ? `<p class="na-licenca">${dias(t.trabalhadosNaLicenca)} ${t.trabalhadosNaLicenca === 1 ? 'trabalhado' : 'trabalhados'} durante a licença</p>` : '';
-  const aParte = t.pagamentosDias
-    ? `<p class="na-licenca">pagos à parte: ${dias(t.pagamentosDias)} (${euros(t.pagamentosCent)})</p>` : '';
+  const naLicenca = linhaLicenca(t.trabalhadosNaLicenca, { dias: t.pagamentosDias, cent: t.pagamentosCent });
   caixa.innerHTML = `<div class="numeros">
       <div class="numero"><b>${t.trabalhados}</b><span>dias trabalhados</span></div>
       <div class="numero"><b>${t.feriasPorGozar}</b><span>férias por gozar</span></div>
@@ -96,7 +93,7 @@ function desenharResumo(caixa, t) {
       <div class="ferias-linha"><dt>Férias marcadas (ainda por vir)</dt><dd>${t.feriasMarcadas}</dd></div>
       <div class="ferias-linha"><dt>Direito a férias${t.feriasTransitadas ? ' (com transitadas)' : ''}</dt><dd>${t.feriasDireito + t.feriasTransitadas}</dd></div>
     </dl>
-    ${naLicenca}${aParte}`;
+    ${naLicenca}`;
 }
 
 function desenharMeses(caixa, ano, ctx, t) {

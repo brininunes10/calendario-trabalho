@@ -56,6 +56,8 @@ export async function abrir(nome = 'ponto') {
     db.createObjectStore('ficheiros');
   };
   const db = await pedido(r);
+  // Outro separador quer apagar a base (terminar sessão): fecha-se esta ligação para não o bloquear.
+  db.onversionchange = () => db.close();
   // Pede ao browser para não apagar estes dados quando falta espaço (o Safari apaga sem isto).
   globalThis.navigator?.storage?.persist?.().catch(() => {});
 
@@ -97,4 +99,15 @@ export async function abrir(nome = 'ponto') {
     lerFicheiro: (id) => emTransacao('ficheiros', 'readonly', (t) => t.objectStore('ficheiros').get(id)),
     fechar: () => db.close(),
   };
+}
+
+// Apaga a cópia local inteira (terminar sessão, mudar de ligação). As chaves locais não têm
+// user_id: os dados de uma conta não podem ficar para a próxima. Fecha antes a ligação aberta.
+export function apagarBase(nome, aberta = null) {
+  try { aberta?.fechar(); } catch { /* já fechada */ }
+  return new Promise((ok, ko) => {
+    const r = indexedDB.deleteDatabase(nome);
+    r.onsuccess = () => ok();
+    r.onerror = () => ko(r.error);
+  });
 }

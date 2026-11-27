@@ -4,14 +4,16 @@
 // ?hoje=AAAA-MM-DD     → fixa o dia de hoje (demonstração e capturas)
 // #config=<base64>     → {url, chave} do Supabase; guarda-se e sai logo da barra de endereço
 
-import { abrir } from './dados/local.js';
+import { abrir, apagarBase } from './dados/local.js';
 import { criarSync, ctxDe } from './dados/sync.js';
 import { criarRemoto } from './dados/remoto.js';
 import { criarDemo, QUEM as PESSOA_DEMO } from './dados/demo.js';
 import { mostrarMes as desenharMes } from './ui/mes.js';
 import { mostrarAno as desenharAno } from './ui/ano.js';
 import { mostrarNotas } from './ui/notas.js';
+import { mostrarDefinicoes } from './ui/definicoes.js';
 import { mostrarLigar, mostrarEntrar, configValida } from './ui/entrar.js';
+import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
 
 const CONFIG = 'ponto-config';
 const SESSAO = 'ponto-sessao'; // a mesma chave que o remoto.js dá ao supabase-js
@@ -59,7 +61,30 @@ export const estado = {
     mostrarSync();
     return r;
   },
+  // Endereço do projeto Supabase (nunca a chave), para as Definições.
+  endereco: () => (demo ? null : lerJson(CONFIG)?.url ?? null),
+  terminarSessao: (opcoes) => terminarSessao(opcoes),
 };
+
+// Ano sem linha: cria-se ao ser aberto pela primeira vez (regras em logica/anos.js).
+// Só depois da primeira leitura do servidor (senão criava um ano que já lá está) e com a
+// hora mais antiga possível, para uma linha escrita à mão noutro aparelho ganhar sempre.
+const aCriar = new Set();
+export async function garantirAno(ano) {
+  if (!estado.sync || aCriar.has(ano)) return;
+  aCriar.add(ano);
+  try {
+    await estado.leitura;
+    const linha = anoNovo(ano, await estado.ctx(), estado.hoje());
+    if (!linha) return;
+    await estado.sync.aplicar({ tabela: 'anos', tipo: 'upsert', linha, criada_no_aparelho: HORA_POR_OMISSAO });
+    estado.sincronizar().catch(() => {});
+  } catch (erro) {
+    console.error(erro);
+  } finally {
+    aCriar.delete(ano);
+  }
+}
 
 // ---------- Configuração ----------
 
@@ -169,6 +194,25 @@ async function sairParaEntrar() {
   location.reload();
 }
 
+// Terminar sessão (ou mudar de ligação, ou sair da demonstração): a cópia local não tem
+// user_id nas chaves, por isso apaga-se toda; quem pede avisa antes das alterações por enviar.
+let aSair = false;
+async function terminarSessao({ mudarLigacao = false } = {}) {
+  if (aSair) return;
+  aSair = true;
+  if (!demo) {
+    try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+    localStorage.removeItem(SESSAO);
+    if (mudarLigacao) localStorage.removeItem(CONFIG);
+  }
+  try {
+    await apagarBase(demo ? BASE_DEMO : BASE, estado.local);
+  } catch (erro) {
+    console.error(erro);
+  }
+  location.replace(demo ? location.pathname : location.pathname + location.search);
+}
+
 // ---------- Shell e navegação ----------
 
 const SECOES = [
@@ -218,7 +262,7 @@ function hojeComoMes() {
 
 export function irPara(secao, params, { focar = false } = {}) {
   if (!conteudo) return;
-  const secoes = { mes: mostrarMes, ano: mostrarAno, notas: mostrarNotas, definicoes: porFazer };
+  const secoes = { mes: mostrarMes, ano: mostrarAno, notas: mostrarNotas, definicoes: mostrarDefinicoes };
   const mostrar = secoes[secao];
   if (!mostrar) throw new Error(`secção desconhecida: ${secao}`);
   const mudou = estado.secao !== secao;
@@ -236,16 +280,13 @@ export function irPara(secao, params, { focar = false } = {}) {
 function mostrarMes(el, { ano, mes }) {
   mesVisto = ano && mes ? { ano, mes } : (mesVisto ?? hojeComoMes());
   desenharMes(el, mesVisto);
+  garantirAno(mesVisto.ano);
 }
 
 function mostrarAno(el, { ano }) {
   anoVisto = ano ?? anoVisto ?? hojeComoMes().ano;
   desenharAno(el, { ano: anoVisto });
-}
-
-function porFazer(el, _params, secao) {
-  const nome = SECOES.find(([id]) => id === secao)[1];
-  el.innerHTML = `<header class="topo"><h1 tabindex="-1">${nome}</h1></header><p class="por-fazer">Ainda não disponível.</p>`;
+  garantirAno(anoVisto);
 }
 
 // ---------- Estado da sincronização ----------

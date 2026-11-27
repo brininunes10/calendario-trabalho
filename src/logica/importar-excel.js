@@ -1,6 +1,7 @@
 // Lê o Excel de calendário (folhas "2026", "2027", …) para marcações por data.
 // Só usa wb.SheetNames e wb.Sheets[nome][endereço].v (formato SheetJS).
 import { diasDoMes } from './datas.js';
+import { totaisAno } from './totais.js';
 
 const TIPOS = { V: 'trabalho', X: 'ferias', L: 'licenca' };
 const PRIMEIRA_COLUNA = 1; // B
@@ -44,4 +45,19 @@ export function resumoImportacao({ ano, marcacoes }) {
   const r = { ano, trabalho: 0, ferias: 0, licenca: 0 };
   for (const [, tipo] of marcacoes) r[tipo]++;
   return r;
+}
+
+// Antes de gravar: resumo da folha, subsídio do ano com estes dias (regras de totais.js)
+// e só os dias cuja marcação guardada é diferente (repetir a importação não grava nada).
+// cfg: configuração do ano (a guardada ou a que a pessoa escreveu).
+export function prepararImportacao(folha, ctx, cfg, hoje) {
+  const marcacoes = new Map(ctx.marcacoes);
+  const gravar = [];
+  for (const [data, tipo] of folha.marcacoes) {
+    if (ctx.marcacoes.get(data) !== tipo) gravar.push([data, tipo]);
+    marcacoes.set(data, tipo);
+  }
+  const anos = new Map(ctx.anos).set(folha.ano, { ...cfg, ano: folha.ano });
+  const subsidioCent = totaisAno(folha.ano, { ...ctx, anos, marcacoes }, hoje).subsidioCent;
+  return { resumo: resumoImportacao(folha), subsidioCent, gravar };
 }

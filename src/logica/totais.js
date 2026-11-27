@@ -86,3 +86,19 @@ export function comparacaoRecibo(tm, recibo, valorDiarioCent) {
     pagoCent,
   };
 }
+
+// Pagamentos à parte a mostrar no resumo de um mês: os da licença que toca o mês
+// (o pagamento chega muitas vezes depois) e, sem licença (ou licença apagada), os com data no mês.
+export function pagamentosDoMes(ano, mes, ctx) {
+  const dias = diasDoMes(ano, mes);
+  const [primeiro, ultimo] = [dias[0], dias.at(-1)];
+  const licencas = new Map((ctx.licencas || []).map((l) => [l.id, l]));
+  let n = 0;
+  let cent = 0;
+  for (const p of ctx.pagamentos || []) {
+    const l = p.licenca_id ? licencas.get(p.licenca_id) : null;
+    const conta = l ? l.inicio <= ultimo && l.fim >= primeiro : p.data >= primeiro && p.data <= ultimo;
+    if (conta) { n += p.dias; cent += p.valor_cent; }
+  }
+  return { dias: n, cent };
+}

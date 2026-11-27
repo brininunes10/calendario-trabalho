@@ -1,0 +1,93 @@
+/* Definições: por ano, licenças, pagamentos à parte, importar Excel, ligação e sessão. */
+
+.definicoes { max-width: 1040px; }
+.def-colunas, .def-col { display: grid; gap: 14px; min-width: 0; }
+.def-colunas { grid-template-columns: minmax(0, 1fr); }
+
+.def-bloco { border-radius: var(--r-painel); padding: 16px; box-shadow: var(--sombra); min-width: 0; }
+.def-cabeca { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-bottom: 6px; }
+.def-cabeca h2 { font-size: 17px; font-weight: 650; }
+.def-explica { font-size: 14px; color: var(--ink-2); margin-bottom: 12px; }
+.def-aviso {
+  font-size: 15px; background: var(--card-2); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.def-grelha { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 12px; }
+.def-par { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.def-ano .caixa { margin: -4px 0 12px; }
+.def-guardar { display: grid; gap: 8px; }
+.def-estado { font-size: 14px; color: var(--ink-2); min-height: 20px; }
+.def-estado:empty { min-height: 0; }
+
+/* Listas de licenças e pagamentos */
+.def-lista { display: grid; gap: 8px; }
+.def-item {
+  display: grid; gap: 2px; width: 100%; text-align: left; min-height: 44px;
+  background: var(--card); border-radius: var(--r-cartao); padding: 12px 14px;
+  transition: transform var(--t-toque) var(--ease-out);
+}
+.def-item:active { transform: scale(.98); }
+.def-item-titulo { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.def-item-titulo b { flex: none; font-weight: 650; white-space: nowrap; }
+.def-item-meta { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.def-novo { width: 100%; }
+
+/* Folhas de licença e pagamento */
+.def-form { display: grid; min-width: 0; }
+.def-form .campo { min-width: 0; }
+.def-doc-titulo { font-size: 15px; font-weight: 600; }
+.def-documento .juntar { margin-top: 0; }
+.def-anexos { list-style: none; padding: 0; display: grid; gap: 2px; }
+.def-anexos .ligacao { overflow-wrap: anywhere; text-align: left; }
+.def-preparado { font-size: 14px; font-weight: 600; }
+.def-preparado:empty { display: none; }
+.def-apagar { display: grid; justify-items: center; margin-top: 12px; }
+.def-pergunta { font-size: 15px; text-align: center; margin-bottom: 4px; }
+.def-sim-nao { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; }
+.def-sim-nao .botao, .def-sim-nao .botao-sec { margin-top: 0; width: 100%; }
+.perigo { color: var(--erro); }
+.def-form [aria-busy="true"], .def-bloco [aria-busy="true"] { opacity: .7; cursor: progress; }
+
+/* Importar Excel */
+.def-escolher { margin-top: 0; }
+.importar-previa:not(:empty) { display: grid; gap: 10px; margin-top: 14px; }
+.importar-previa > .def-explica { margin-bottom: 0; }
+.importar-ano { background: var(--card); border-radius: var(--r-cartao); padding: 12px 14px 0; }
+.importar-ano:not(:has(.campo)) { padding-bottom: 12px; }
+.importar-resumo { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+.importar-ano .ajuda { font-size: 13px; color: var(--ink-2); margin-bottom: 8px; }
+.def-importar .def-estado:not(:empty) { margin-top: 10px; }
+
+/* Ligação e sessão */
+.def-dados { display: grid; gap: 8px; margin: 0 0 12px; }
+.def-dados dt { font-size: 13px; color: var(--ink-2); }
+.def-dados dd { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.def-acoes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.def-acoes .botao-sec, .def-ligacao > .botao-sec { margin-top: 0; width: 100%; }
+.def-confirmar-saida { margin-bottom: 8px; }
+
+@media (min-width: 600px) {
+  .def-grelha { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+@media (min-width: 1100px) {
+  .def-colunas { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .def-item:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .def-item:active { transform: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .def-bloco { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* O campo de data do Chromium/Safari cresce com o ícone: todos à mesma altura, lado a lado alinhados. */
+.definicoes .campo input:not([type="file"]):not([type="checkbox"]),
+.def-form .campo input:not([type="file"]) { height: 48px; }
+.def-grelha, .def-par { align-items: start; }

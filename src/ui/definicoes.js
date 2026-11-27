@@ -1,0 +1,730 @@
+// Definições (spec 9 e 10): por ano (início, férias, transitadas, valor diário, Carnaval), Licenças,
+// Pagamentos à parte, Importar Excel e Ligação e sessão.
+
+import { estado, garantirAno } from '../app.js';
+import { caminhoAnexo } from '../dados/local.js';
+import { configAno } from '../logica/dias.js';
+import { anoNovo } from '../logica/anos.js';
+import { diaDaSemana, intervalo } from '../logica/datas.js';
+import { euros, paraCent, dataLonga, diaEMes } from '../logica/formato.js';
+import { lerWorkbook, prepararImportacao } from '../logica/importar-excel.js';
+import { abrirFolha } from './folha.js';
+import { abrirAnexo } from './nota.js';
+import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
+import { esc } from './util.js';
+
+// SheetJS: carregado só depois de escolher o ficheiro. A 0.20.x só existe em cdn.sheetjs.com
+// (pode estar bloqueado); a 0.18.5 do npm tem o mesmo workbook (SheetNames e .v das células),
+// que é tudo o que lerWorkbook usa. Versão fixa: o service worker guarda-a na cache.
+const SHEETJS = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm';
+const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const LIMITE_XLSX = 10 * 1024 * 1024;
+const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
+
+const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const dias = (n) => (n === 1 ? '1 dia' : `${n} dias`);
+const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
+const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
+  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const inteiro = (s, max) => (/^\d{1,3}$/.test(String(s).trim()) && Number(s) <= max ? Number(s) : null);
+const ocupar = (botoes, sim) => { for (const b of botoes) { b.setAttribute('aria-busy', String(sim)); b.disabled = sim; } };
+
+// '30 de novembro a 4 de dezembro de 2026'
+export function periodo(inicio, fim) {
+  if (inicio === fim) return dataLonga(inicio);
+  return inicio.slice(0, 4) === fim.slice(0, 4) ? `${diaEMes(inicio)} a ${dataLonga(fim)}` : `${dataLonga(inicio)} a ${dataLonga(fim)}`;
+}
+const diasUteis = (inicio, fim) => intervalo(inicio, fim).filter((d) => diaDaSemana(d) < 5).length;
+
+export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
+  let ano = anoPedido ?? Number(estado.hoje().slice(0, 4));
+  el.innerHTML = `<div class="definicoes" data-pronta="não">
+    <header class="topo"><h1 tabindex="-1">Definições</h1></header>
+    <div class="def-colunas">
+      <div class="def-col">
+        <section class="def-bloco vidro def-ano" aria-labelledby="def-ano-titulo">
+          <div class="def-cabeca">
+            <h2 id="def-ano-titulo"></h2>
+            <div class="setas">
+              <button type="button" aria-label="Ano anterior" data-passo="-1">${SETA('M11 4L6 9l5 5')}</button>
+              <button type="button" aria-label="Ano seguinte" data-passo="1">${SETA('M7 4l5 5-5 5')}</button>
+            </div>
+          </div>
+          <form class="def-ano-form" novalidate></form>
+        </section>
+        <section class="def-bloco vidro" aria-labelledby="def-lic-titulo">
+          <div class="def-cabeca"><h2 id="def-lic-titulo">Licenças</h2></div>
+          <p class="def-explica">Períodos oficiais, com o comprovativo. Os dias úteis do período contam como Licença.</p>
+          <div class="def-lista lista-licencas"></div>
+          <button type="button" class="botao-sec def-novo nova-licenca">Nova licença</button>
+        </section>
+        <section class="def-bloco vidro" aria-labelledby="def-pag-titulo">
+          <div class="def-cabeca"><h2 id="def-pag-titulo">Pagamentos à parte</h2></div>
+          <p class="def-explica">O que a empresa pagou à parte pelos dias trabalhados durante a licença, com o documento.</p>
+          <div class="def-lista lista-pagamentos"></div>
+          <button type="button" class="botao-sec def-novo novo-pagamento">Novo pagamento</button>
+        </section>
+      </div>
+      <div class="def-col">
+        <section class="def-bloco vidro def-importar" aria-labelledby="def-imp-titulo"></section>
+        <section class="def-bloco vidro def-ligacao" aria-labelledby="def-lig-titulo"></section>
+      </div>
+    </div>
+  </div>`;
+  const raiz = el.querySelector('.definicoes');
+  const formAno = raiz.querySelector('.def-ano-form');
+  // sujo: o formulário do ano tem alterações por guardar (não se redesenha por cima).
+  // aviso: "Guardado." sobrevive ao redesenho que se segue a gravar.
+  const estadoAno = { sujo: false, aviso: '' };
+  formAno.addEventListener('input', () => { estadoAno.sujo = true; estadoAno.aviso = ''; });
+  for (const b of raiz.querySelectorAll('.def-ano [data-passo]')) {
+    b.addEventListener('click', async () => {
+      ano += Number(b.dataset.passo);
+      Object.assign(estadoAno, { sujo: false, aviso: '' });
+      await garantirAno(ano);
+      desenhar();
+    });
+  }
+  raiz.querySelector('.nova-licenca').addEventListener('click', () => abrirLicenca(null));
+  raiz.querySelector('.novo-pagamento').addEventListener('click', () => abrirPagamento(null));
+  raiz.querySelector('.lista-licencas').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-licenca]');
+    if (b) abrirLicenca(b.dataset.licenca);
+  });
+  raiz.querySelector('.lista-pagamentos').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-pagamento]');
+    if (b) abrirPagamento(b.dataset.pagamento);
+  });
+  montarImportar(raiz.querySelector('.def-importar'));
+  montarLigacao(raiz.querySelector('.def-ligacao'));
+
+  // Redesenha quando os dados mudam (gravar, sincronizar); pára quando o ecrã sai.
+  let vez = 0;
+  let agendado = false;
+  const agendar = () => {
+    if (!el.contains(raiz)) { parar(); return; }
+    if (agendado) return;
+    agendado = true;
+    queueMicrotask(() => { agendado = false; desenhar(); });
+  };
+  const parar = estado.sync.aoMudar(agendar);
+  estado.leitura?.then(agendar);
+
+  async function desenhar() {
+    const minha = ++vez;
+    const [ctx, anexos] = await Promise.all([estado.ctx(), estado.local.ler('anexos')]);
+    if (minha !== vez || !el.contains(raiz)) return;
+    raiz.querySelector('#def-ano-titulo').textContent = `Ano de ${ano}`;
+    if (!estadoAno.sujo || formAno.dataset.ano !== String(ano)) desenharAno(formAno, ano, ctx, estadoAno);
+    desenharLicencas(raiz.querySelector('.lista-licencas'), ctx.licencas, anexos);
+    desenharPagamentos(raiz.querySelector('.lista-pagamentos'), ctx.pagamentos, ctx.licencas, anexos);
+    raiz.dataset.pronta = estado.lido ? 'sim' : 'não';
+  }
+  garantirAno(ano).finally(desenhar);
+}
+
+// ---------------------------------------------------------------------------
+// Ano
+// ---------------------------------------------------------------------------
+
+function desenharAno(form, ano, ctx, estadoAno) {
+  const linha = ctx.anos.get(ano) ?? null;
+  // Sem linha (e sem ano anterior para copiar): valores por omissão, a confirmar.
+  const v = linha ?? { ...configAno(ano, ctx), ferias_transitadas: 0 };
+  const valor = v.valor_diario_cent || (linha ? v.valor_diario_cent : 600);
+  const focado = form.contains(document.activeElement) ? document.activeElement.name : null;
+  form.dataset.ano = String(ano);
+  form.innerHTML = `${linha ? '' : '<p class="def-aviso">Este ano ainda não tem definições. Confirme os valores e guarde.</p>'}
+    <p class="alerta" role="alert"></p>
+    <div class="def-grelha">
+      <div class="campo">
+        <label for="def-inicio">Data de início</label>
+        <input id="def-inicio" name="inicio" type="date" min="${ano}-01-01" max="${ano}-12-31" required value="${esc(v.inicio)}" aria-describedby="def-inicio-ajuda">
+        <span class="ajuda" id="def-inicio-ajuda">Os dias antes desta data não contam.</span>
+      </div>
+      <div class="campo">
+        <label for="def-valor">Valor diário</label>
+        <input id="def-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="6,00" value="${valorEscrito(valor)}" aria-describedby="def-valor-ajuda">
+        <span class="ajuda" id="def-valor-ajuda">Subsídio de alimentação por dia, em euros.</span>
+      </div>
+      <div class="campo">
+        <label for="def-ferias">Dias de férias</label>
+        <input id="def-ferias" name="ferias" type="number" inputmode="numeric" min="0" max="99" step="1" required value="${v.dias_ferias}" aria-describedby="def-ferias-ajuda">
+        <span class="ajuda" id="def-ferias-ajuda">Direito do ano. No primeiro ano, os dias indicados pela empresa.</span>
+      </div>
+      <div class="campo">
+        <label for="def-transitadas">Férias transitadas</label>
+        <input id="def-transitadas" name="transitadas" type="number" inputmode="numeric" min="0" max="99" step="1" value="${v.ferias_transitadas}" aria-describedby="def-transitadas-ajuda">
+        <span class="ajuda" id="def-transitadas-ajuda">Por gozar do ano anterior. Usar até 30 de abril.</span>
+      </div>
+    </div>
+    <label class="caixa"><input type="checkbox" name="carnaval"${v.carnaval ? ' checked' : ''}>Carnaval como feriado (tolerância)</label>
+    <div class="def-guardar">
+      <button type="submit" class="botao" name="guardar">Guardar</button>
+      <p class="def-estado" role="status"></p>
+    </div>`;
+  form.querySelector('.def-estado').textContent = estadoAno.aviso;
+  if (focado) form.elements[focado]?.focus({ preventScroll: true });
+
+  const alerta = form.querySelector('.alerta');
+  const estadoTexto = form.querySelector('.def-estado');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    alerta.textContent = '';
+    estadoTexto.textContent = '';
+    const f = form.elements;
+    const falha = (texto, campo) => { alerta.textContent = texto; campo.focus(); };
+    if (!dataValida(f.inicio.value)) return falha('Escolha a data de início.', f.inicio);
+    if (f.inicio.value.slice(0, 4) !== String(ano)) return falha(`A data de início tem de ser em ${ano}.`, f.inicio);
+    const diasFerias = inteiro(f.ferias.value, 99);
+    if (diasFerias == null) return falha('Escreva os dias de férias, de 0 a 99.', f.ferias);
+    const transitadas = f.transitadas.value.trim() === '' ? 0 : inteiro(f.transitadas.value, 99);
+    if (transitadas == null) return falha('Escreva as férias transitadas, de 0 a 99.', f.transitadas);
+    const cent = paraCent(f.valor.value);
+    if (cent == null || Number.isNaN(cent)) return falha('Escreva o valor diário em euros, por exemplo 6,00.', f.valor);
+    const botao = form.querySelector('[type="submit"]');
+    ocupar([botao], true);
+    try {
+      await estado.sync.aplicar({
+        tabela: 'anos',
+        tipo: 'upsert',
+        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked },
+      });
+    } catch (erro) {
+      console.error(erro);
+      alerta.textContent = ERRO_GRAVAR;
+      ocupar([botao], false);
+      return;
+    }
+    // O redesenho (aoMudar) vem a seguir: leva o aviso e o foco no Guardar.
+    Object.assign(estadoAno, { sujo: false, aviso: 'Guardado.' });
+    estadoTexto.textContent = 'Guardado.';
+    ocupar([botao], false);
+    botao.focus({ preventScroll: true });
+    estado.sincronizar();
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Listas
+// ---------------------------------------------------------------------------
+
+const contarAnexos = (n, um, varios) => (n ? (n === 1 ? `1 ${um}` : `${n} ${varios}`) : '');
+
+function desenharLicencas(caixa, licencas, anexos) {
+  const lista = [...licencas].sort((a, b) => (a.inicio < b.inicio ? 1 : -1));
+  const focado = caixa.contains(document.activeElement) ? document.activeElement.dataset.licenca : null;
+  caixa.innerHTML = lista.length ? lista.map((l) => {
+    const n = anexos.filter((a) => a.licenca_id === l.id).length;
+    const meta = [periodo(l.inicio, l.fim), `${dias(diasUteis(l.inicio, l.fim))} úteis`, contarAnexos(n, 'comprovativo', 'comprovativos')].filter(Boolean);
+    return `<button type="button" class="def-item" data-licenca="${esc(l.id)}">
+      <span class="def-item-titulo">${esc(l.descricao || 'Licença')}</span>
+      <span class="def-item-meta">${esc(meta.join(' · '))}</span></button>`;
+  }).join('') : '<p class="vazio-texto">Sem licenças registadas.</p>';
+  if (focado) caixa.querySelector(`[data-licenca="${CSS.escape(focado)}"]`)?.focus({ preventScroll: true });
+}
+
+function desenharPagamentos(caixa, pagamentos, licencas, anexos) {
+  const lista = [...pagamentos].sort((a, b) => (a.data < b.data ? 1 : -1));
+  const focado = caixa.contains(document.activeElement) ? document.activeElement.dataset.pagamento : null;
+  caixa.innerHTML = lista.length ? lista.map((p) => {
+    const n = anexos.filter((a) => a.pagamento_id === p.id).length;
+    const l = licencas.find((x) => x.id === p.licenca_id);
+    const meta = [dataLonga(p.data), dias(p.dias), l && `licença de ${periodo(l.inicio, l.fim)}`, contarAnexos(n, 'documento', 'documentos')].filter(Boolean);
+    return `<button type="button" class="def-item" data-pagamento="${esc(p.id)}">
+      <span class="def-item-titulo"><span>${esc(p.descricao || 'Pagamento')}</span><b>${euros(p.valor_cent)}</b></span>
+      <span class="def-item-meta">${esc(meta.join(' · '))}</span></button>`;
+  }).join('') : '<p class="vazio-texto">Sem pagamentos registados.</p>';
+  if (focado) caixa.querySelector(`[data-pagamento="${CSS.escape(focado)}"]`)?.focus({ preventScroll: true });
+}
+
+// ---------------------------------------------------------------------------
+// Documento (comprovativo da licença, documento do pagamento): só fotografia ou PDF.
+// ---------------------------------------------------------------------------
+
+function campoDocumento(id, rotulo, existentes) {
+  const html = `<div class="campo def-documento">
+      <span class="def-doc-titulo">${rotulo}</span>
+      ${existentes.length ? `<ul class="def-anexos">${existentes.map((a) => `<li><button type="button" class="ligacao" data-ver="${esc(a.id)}">${esc(a.nome)}</button></li>`).join('')}</ul>` : ''}
+      <span class="def-preparado" aria-live="polite"></span>
+      <label class="botao-sec juntar">Juntar ${rotulo.toLowerCase()}<input id="${id}" name="documento" type="file" accept="${ACCEPT}" aria-describedby="${id}-ajuda"></label>
+      <span class="ajuda" id="${id}-ajuda">Fotografia ou PDF, até 10 MB. As fotografias são reduzidas antes de guardar.</span>
+    </div>`;
+  function ligar(form, alerta) {
+    const input = form.querySelector(`#${id}`);
+    const preparado = form.querySelector('.def-preparado');
+    let pronto = Promise.resolve(null);
+    form.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ver]');
+      const a = b && existentes.find((x) => x.id === b.dataset.ver);
+      if (a) abrirAnexo(a);
+    });
+    input.addEventListener('change', () => {
+      const f = input.files[0];
+      alerta.textContent = '';
+      preparado.textContent = f ? 'A preparar…' : '';
+      pronto = !f ? Promise.resolve(null) : reduzirImagem(f).then((blob) => {
+        const nome = nomeReduzido(f.name || 'documento', f, blob);
+        preparado.textContent = `${nome} · novo`;
+        return { blob, nome, tipo: blob.type || tipoDe(f) || 'application/octet-stream' };
+      }).catch((erro) => {
+        preparado.textContent = '';
+        input.value = '';
+        alerta.textContent = erro.limite || erro.enorme || erro.tipo ? erro.message : 'Não foi possível ler o ficheiro. Escolha outro.';
+        return null;
+      });
+    });
+    return { obter: () => pronto };
+  }
+  return { html, ligar };
+}
+
+async function opAnexo(doc, ligacao) {
+  const id = crypto.randomUUID();
+  return {
+    tabela: 'anexos',
+    tipo: 'insert',
+    ficheiro: doc.blob,
+    linha: {
+      id, nota_id: null, versao_id: null, recibo_ano: null, recibo_mes: null, licenca_id: null, pagamento_id: null, ...ligacao,
+      caminho: caminhoAnexo(await estado.idPessoa(), id, doc.nome), nome: doc.nome, tipo_mime: doc.tipo, tamanho: doc.blob.size,
+    },
+  };
+}
+
+// Grava a linha e, se houver, o documento. O caminho do anexo precisa da sessão: resolve-se antes.
+// Devolve '' ou o texto do erro.
+async function gravarComDocumento(op, doc, ligacao) {
+  let anexo = null;
+  try {
+    if (doc) anexo = await opAnexo(doc, ligacao);
+  } catch (erro) {
+    console.error(erro);
+    return 'Não foi possível preparar o documento. Nada foi guardado.';
+  }
+  try {
+    await estado.sync.aplicar(op);
+  } catch (erro) {
+    console.error(erro);
+    return ERRO_GRAVAR;
+  }
+  if (anexo) {
+    try {
+      await estado.sync.aplicar(anexo);
+    } catch (erro) {
+      console.error(erro);
+      return 'parcial';
+    }
+  }
+  return '';
+}
+
+// Apagar com confirmação dentro da folha (apagar = marcar; os anexos ficam no registo).
+function confirmarApagar(form, { rotulo, pergunta, aoConfirmar }) {
+  const zona = form.querySelector('.def-apagar');
+  zona.innerHTML = `<button type="button" class="ligacao perigo apagar">${rotulo}</button>`;
+  zona.querySelector('.apagar').addEventListener('click', () => {
+    zona.innerHTML = `<p class="def-pergunta">${pergunta}</p>
+      <div class="def-sim-nao"><button type="button" class="botao-sec perigo sim">Sim, apagar</button><button type="button" class="botao-sec nao">Cancelar</button></div>`;
+    zona.querySelector('.sim').focus();
+    zona.querySelector('.nao').addEventListener('click', () => {
+      confirmarApagar(form, { rotulo, pergunta, aoConfirmar });
+      form.querySelector('.def-apagar .apagar').focus();
+    });
+    zona.querySelector('.sim').addEventListener('click', aoConfirmar);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Licença
+// ---------------------------------------------------------------------------
+
+async function abrirLicenca(id) {
+  const [licencas, anexos] = await Promise.all([estado.local.ler('licencas'), estado.local.ler('anexos')]);
+  const atual = id ? licencas.find((l) => l.id === id) ?? null : null;
+  const licId = atual?.id ?? crypto.randomUUID();
+  const doc = campoDocumento('lic-doc', 'Comprovativo', anexos.filter((a) => a.licenca_id === licId));
+  const form = document.createElement('form');
+  form.className = 'def-form';
+  form.noValidate = true;
+  form.innerHTML = `<p class="alerta" role="alert"></p>
+    <div class="def-par">
+      <div class="campo"><label for="lic-inicio">Início</label><input id="lic-inicio" name="inicio" type="date" required value="${esc(atual?.inicio ?? '')}"></div>
+      <div class="campo"><label for="lic-fim">Fim</label><input id="lic-fim" name="fim" type="date" required value="${esc(atual?.fim ?? '')}"></div>
+    </div>
+    <div class="campo"><label for="lic-descricao">Descrição</label><input id="lic-descricao" name="descricao" type="text" maxlength="200" autocomplete="off" value="${esc(atual?.descricao ?? '')}"></div>
+    ${doc.html}
+    <button type="submit" class="botao">Guardar</button>
+    <div class="def-apagar"></div>`;
+  const alerta = form.querySelector('.alerta');
+  const documento = doc.ligar(form, alerta);
+  const folha = abrirFolha(form, {
+    titulo: atual ? `Licença de ${periodo(atual.inicio, atual.fim)}` : 'Nova licença',
+    devolverFoco: () => (document.querySelector(`[data-licenca="${CSS.escape(licId)}"]`) ?? document.querySelector('.nova-licenca'))?.focus({ preventScroll: true }),
+  });
+  const botoes = () => [...form.querySelectorAll('button')];
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alerta.textContent = '';
+    const f = form.elements;
+    if (!dataValida(f.inicio.value)) { alerta.textContent = 'Escolha o início da licença.'; f.inicio.focus(); return; }
+    if (!dataValida(f.fim.value)) { alerta.textContent = 'Escolha o fim da licença.'; f.fim.focus(); return; }
+    if (f.fim.value < f.inicio.value) { alerta.textContent = 'O fim não pode ser antes do início.'; f.fim.focus(); return; }
+    ocupar(botoes(), true);
+    const d = await documento.obter();
+    if (alerta.textContent) { ocupar(botoes(), false); return; }
+    const erro = await gravarComDocumento(
+      { tabela: 'licencas', tipo: 'upsert', linha: { id: licId, inicio: f.inicio.value, fim: f.fim.value, descricao: f.descricao.value.trim() } },
+      d, { licenca_id: licId },
+    );
+    if (erro === 'parcial') { alerta.textContent = 'A licença ficou guardada; o comprovativo não. Junte-o outra vez.'; f.documento.value = ''; }
+    else if (erro) alerta.textContent = erro;
+    ocupar(botoes(), false);
+    if (!erro) folha.fechar();
+    if (erro !== ERRO_GRAVAR) estado.sincronizar();
+  });
+
+  if (atual) {
+    confirmarApagar(form, {
+      rotulo: 'Apagar licença',
+      pergunta: 'Apagar esta licença? Os dias úteis do período deixam de contar como Licença. O comprovativo fica no registo.',
+      aoConfirmar: async () => {
+        ocupar(botoes(), true);
+        try {
+          await estado.sync.aplicar({ tabela: 'licencas', tipo: 'delete', linha: { id: licId } });
+        } catch (erro) {
+          console.error(erro);
+          alerta.textContent = ERRO_GRAVAR;
+          ocupar(botoes(), false);
+          return;
+        }
+        folha.fechar();
+        estado.sincronizar();
+      },
+    });
+  }
+  return folha;
+}
+
+// ---------------------------------------------------------------------------
+// Pagamento à parte
+// ---------------------------------------------------------------------------
+
+async function abrirPagamento(id) {
+  const [pagamentos, licencas, anexos] = await Promise.all(['pagamentos', 'licencas', 'anexos'].map((t) => estado.local.ler(t)));
+  const atual = id ? pagamentos.find((p) => p.id === id) ?? null : null;
+  const pagId = atual?.id ?? crypto.randomUUID();
+  const doc = campoDocumento('pag-doc', 'Documento', anexos.filter((a) => a.pagamento_id === pagId));
+  const opcoes = [...licencas].sort((a, b) => (a.inicio < b.inicio ? 1 : -1))
+    .map((l) => `<option value="${esc(l.id)}"${atual?.licenca_id === l.id ? ' selected' : ''}>${esc(`${l.descricao || 'Licença'} · ${periodo(l.inicio, l.fim)}`)}</option>`).join('');
+  const form = document.createElement('form');
+  form.className = 'def-form';
+  form.noValidate = true;
+  form.innerHTML = `<p class="alerta" role="alert"></p>
+    <div class="campo"><label for="pag-data">Data</label><input id="pag-data" name="data" type="date" required value="${esc(atual?.data ?? estado.hoje())}"></div>
+    <div class="campo"><label for="pag-descricao">Descrição</label><input id="pag-descricao" name="descricao" type="text" maxlength="200" autocomplete="off" value="${esc(atual?.descricao ?? '')}"></div>
+    <div class="def-par">
+      <div class="campo"><label for="pag-dias">Dias</label><input id="pag-dias" name="dias" type="number" inputmode="numeric" min="0" max="366" step="1" required value="${atual?.dias ?? ''}"></div>
+      <div class="campo"><label for="pag-valor">Valor</label><input id="pag-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00 €" required value="${valorEscrito(atual?.valor_cent)}"></div>
+    </div>
+    <div class="campo"><label for="pag-licenca">Licença</label><select id="pag-licenca" name="licenca"><option value="">Nenhuma</option>${opcoes}</select></div>
+    ${doc.html}
+    <button type="submit" class="botao">Guardar</button>
+    <div class="def-apagar"></div>`;
+  const alerta = form.querySelector('.alerta');
+  const documento = doc.ligar(form, alerta);
+  const folha = abrirFolha(form, {
+    titulo: atual ? `Pagamento de ${dataLonga(atual.data)}` : 'Novo pagamento',
+    devolverFoco: () => (document.querySelector(`[data-pagamento="${CSS.escape(pagId)}"]`) ?? document.querySelector('.novo-pagamento'))?.focus({ preventScroll: true }),
+  });
+  const botoes = () => [...form.querySelectorAll('button')];
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    alerta.textContent = '';
+    const f = form.elements;
+    if (!dataValida(f.data.value)) { alerta.textContent = 'Escolha a data do pagamento.'; f.data.focus(); return; }
+    const n = inteiro(f.dias.value, 366);
+    if (n == null) { alerta.textContent = 'Escreva os dias pagos (0 ou mais).'; f.dias.focus(); return; }
+    const cent = paraCent(f.valor.value);
+    if (cent == null || Number.isNaN(cent)) { alerta.textContent = 'Escreva o valor em euros, por exemplo 18,00.'; f.valor.focus(); return; }
+    ocupar(botoes(), true);
+    const d = await documento.obter();
+    if (alerta.textContent) { ocupar(botoes(), false); return; }
+    const erro = await gravarComDocumento(
+      { tabela: 'pagamentos', tipo: 'upsert', linha: { id: pagId, data: f.data.value, descricao: f.descricao.value.trim(), dias: n, valor_cent: cent, licenca_id: f.licenca.value || null } },
+      d, { pagamento_id: pagId },
+    );
+    if (erro === 'parcial') { alerta.textContent = 'O pagamento ficou guardado; o documento não. Junte-o outra vez.'; f.documento.value = ''; }
+    else if (erro) alerta.textContent = erro;
+    ocupar(botoes(), false);
+    if (!erro) folha.fechar();
+    if (erro !== ERRO_GRAVAR) estado.sincronizar();
+  });
+
+  if (atual) {
+    confirmarApagar(form, {
+      rotulo: 'Apagar pagamento',
+      pergunta: 'Apagar este pagamento? O documento fica no registo.',
+      aoConfirmar: async () => {
+        ocupar(botoes(), true);
+        try {
+          await estado.sync.aplicar({ tabela: 'pagamentos', tipo: 'delete', linha: { id: pagId } });
+        } catch (erro) {
+          console.error(erro);
+          alerta.textContent = ERRO_GRAVAR;
+          ocupar(botoes(), false);
+          return;
+        }
+        folha.fechar();
+        estado.sincronizar();
+      },
+    });
+  }
+  return folha;
+}
+
+// ---------------------------------------------------------------------------
+// Importar Excel
+// ---------------------------------------------------------------------------
+
+let sheetjs = null;
+const carregarSheetJS = () => (sheetjs ??= import(SHEETJS).catch((erro) => { sheetjs = null; throw erro; }));
+
+function montarImportar(caixa) {
+  caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-imp-titulo">Importar Excel</h2></div>
+    <p class="def-explica">Lê no aparelho as folhas com o nome de um ano (2026, 2027…): V trabalho, X férias, L licença.
+      Mostra o resumo antes de gravar. Importar outra vez não duplica dias.</p>
+    <p class="alerta" role="alert"></p>
+    <label class="botao-sec juntar def-escolher">Escolher ficheiro do Excel<input type="file" accept=".xlsx,${TIPO_XLSX}"></label>
+    <div class="importar-previa"></div>
+    <p class="def-estado" role="status"></p>`;
+  const alerta = caixa.querySelector('.alerta');
+  const estadoTexto = caixa.querySelector('.def-estado');
+  const input = caixa.querySelector('input[type="file"]');
+  const escolher = caixa.querySelector('.def-escolher');
+  const previa = caixa.querySelector('.importar-previa');
+  let folhas = [];
+
+  const limpar = () => { folhas = []; previa.innerHTML = ''; input.value = ''; };
+
+  // O resumo de um ano novo acompanha os valores escritos.
+  previa.addEventListener('input', async (e) => {
+    const bloco = e.target.closest('.importar-ano');
+    const folha = bloco && folhas.find((x) => x.ano === Number(bloco.dataset.ano));
+    if (!folha) return;
+    const c = await estado.ctx();
+    if (!bloco.isConnected) return;
+    const { cfg, erro } = configDe(c, folha.ano, bloco);
+    const p = prepararImportacao(folha, c, erro ? { ...cfg, valor_diario_cent: 0 } : cfg, estado.hoje());
+    bloco.querySelector('.importar-resumo').textContent = textoResumo(p.resumo, erro ? null : p.subsidioCent);
+  });
+
+  input.addEventListener('change', async () => {
+    const f = input.files[0];
+    alerta.textContent = '';
+    estadoTexto.textContent = '';
+    previa.innerHTML = '';
+    if (!f) return;
+    if (f.size > LIMITE_XLSX) { alerta.textContent = 'O ficheiro tem mais de 10 MB. Não parece o calendário.'; input.value = ''; return; }
+    escolher.setAttribute('aria-busy', 'true');
+    estadoTexto.textContent = 'A ler o ficheiro…';
+    try {
+      let XLSX;
+      try {
+        XLSX = await carregarSheetJS();
+      } catch (erro) {
+        console.error(erro);
+        throw Object.assign(new Error('Não foi possível carregar o leitor de Excel. Confirme a ligação à internet e tente outra vez.'), { claro: true });
+      }
+      const ler = XLSX.read ?? XLSX.default?.read;
+      let wb;
+      try {
+        wb = ler(await f.arrayBuffer(), { type: 'array' });
+      } catch (erro) {
+        console.error(erro);
+        throw Object.assign(new Error('Não foi possível ler este ficheiro. Escolha o Excel do calendário (.xlsx).'), { claro: true });
+      }
+      folhas = lerWorkbook(wb).filter((x) => x.marcacoes.length);
+      estadoTexto.textContent = '';
+      if (!folhas.length) {
+        alerta.textContent = 'O ficheiro não tem folhas com o nome de um ano (2026, 2027…) com dias marcados.';
+        limpar();
+        return;
+      }
+      await desenharPrevia();
+    } catch (erro) {
+      estadoTexto.textContent = '';
+      alerta.textContent = erro.claro ? erro.message : 'Não foi possível ler este ficheiro.';
+      limpar();
+    } finally {
+      escolher.setAttribute('aria-busy', 'false');
+    }
+  });
+
+  // Configuração de cada ano: a guardada, ou a escrita nos campos (anos sem linha).
+  function configDe(ctx, ano, bloco) {
+    const linha = ctx.anos.get(ano);
+    if (linha) return { cfg: linha, nova: false };
+    const base = anoNovo(ano, ctx, estado.hoje()) ?? { ...configAno(ano, ctx), ferias_transitadas: 0 };
+    if (!bloco) return { cfg: { ...base, valor_diario_cent: base.valor_diario_cent || 600 }, nova: true };
+    const f = bloco.querySelector.bind(bloco);
+    const inicio = f('[name="inicio"]').value;
+    const ferias = inteiro(f('[name="ferias"]').value, 99);
+    const cent = paraCent(f('[name="valor"]').value);
+    return {
+      cfg: { ...base, ano, inicio, dias_ferias: ferias, valor_diario_cent: cent },
+      nova: true,
+      erro: !dataValida(inicio) || inicio.slice(0, 4) !== String(ano) ? ['inicio', `Escolha a data de início, em ${ano}.`]
+        : ferias == null ? ['ferias', 'Escreva os dias de férias, de 0 a 99.']
+          : cent == null || Number.isNaN(cent) ? ['valor', 'Escreva o valor diário em euros, por exemplo 6,00.'] : null,
+    };
+  }
+
+  const textoResumo = (r, cent) => `${r.ano}: ${r.trabalho} trabalho, ${r.ferias} férias, ${r.licenca} licença · ${cent == null ? '—' : euros(cent)}`;
+
+  async function desenharPrevia() {
+    const ctx = await estado.ctx();
+    const hoje = estado.hoje();
+    previa.innerHTML = `<p class="def-explica">Confirme antes de gravar:</p>${folhas.map((folha) => {
+      const { cfg, nova } = configDe(ctx, folha.ano, null);
+      const p = prepararImportacao(folha, ctx, cfg, hoje);
+      const k = `imp-${folha.ano}`;
+      return `<div class="importar-ano" data-ano="${folha.ano}">
+        <p class="importar-resumo">${esc(textoResumo(p.resumo, p.subsidioCent))}</p>
+        ${nova ? `<p class="ajuda">${folha.ano} ainda não tem definições:</p>
+        <div class="def-grelha">
+          <div class="campo"><label for="${k}-inicio">Data de início</label><input id="${k}-inicio" name="inicio" type="date" min="${folha.ano}-01-01" max="${folha.ano}-12-31" value="${esc(cfg.inicio)}"></div>
+          <div class="campo"><label for="${k}-ferias">Dias de férias</label><input id="${k}-ferias" name="ferias" type="number" inputmode="numeric" min="0" max="99" step="1" value="${cfg.dias_ferias}"></div>
+          <div class="campo"><label for="${k}-valor">Valor diário</label><input id="${k}-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" value="${valorEscrito(cfg.valor_diario_cent)}"></div>
+        </div>` : ''}
+      </div>`;
+    }).join('')}
+      <div class="def-sim-nao"><button type="button" class="botao confirmar">Confirmar</button><button type="button" class="botao-sec cancelar">Cancelar</button></div>`;
+
+    previa.querySelector('.cancelar').addEventListener('click', () => { limpar(); escolher.querySelector('input').focus(); });
+    previa.querySelector('.confirmar').addEventListener('click', confirmar);
+    previa.querySelector('.confirmar').focus({ preventScroll: true });
+  }
+
+  async function confirmar() {
+    alerta.textContent = '';
+    const botoes = [...previa.querySelectorAll('button')];
+    const ctx = await estado.ctx();
+    const ops = [];
+    let n = 0;
+    for (const folha of folhas) {
+      const bloco = previa.querySelector(`.importar-ano[data-ano="${folha.ano}"]`);
+      const { cfg, nova, erro } = configDe(ctx, folha.ano, bloco);
+      if (erro) {
+        alerta.textContent = `${folha.ano}: ${erro[1].charAt(0).toLowerCase()}${erro[1].slice(1)}`;
+        bloco.querySelector(`[name="${erro[0]}"]`).focus();
+        return;
+      }
+      if (nova) {
+        ops.push({
+          tabela: 'anos',
+          tipo: 'upsert',
+          linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval },
+        });
+      }
+      for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {
+        ops.push({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo } });
+        n++;
+      }
+    }
+    if (!ops.length) {
+      limpar();
+      estadoTexto.textContent = 'Nada a mudar: o calendário já tem estes dias.';
+      return;
+    }
+    ocupar(botoes, true);
+    try {
+      await estado.sync.aplicarVarias(ops);
+    } catch (erro) {
+      console.error(erro);
+      // Cada linha vai na sua transação: o que ficou, ficou; importar outra vez completa o resto.
+      alerta.textContent = 'A importação não terminou. Escolha o ficheiro outra vez para completar (não duplica).';
+      ocupar(botoes, false);
+      return;
+    }
+    limpar();
+    estadoTexto.textContent = n ? `Importado: ${n === 1 ? '1 dia gravado' : `${n} dias gravados`}.` : 'Importado: só as definições do ano.';
+    escolher.querySelector('input').focus({ preventScroll: true });
+    estado.sincronizar();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Ligação e sessão
+// ---------------------------------------------------------------------------
+
+function montarLigacao(caixa) {
+  if (estado.demo) {
+    caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-lig-titulo">Ligação e sessão</h2></div>
+      <p class="def-explica">Dados de exemplo, guardados só neste aparelho. Não há ligação ao Supabase.</p>
+      <button type="button" class="botao-sec sair">Sair da demonstração</button>`;
+    caixa.querySelector('.sair').addEventListener('click', () => estado.terminarSessao());
+    return;
+  }
+  caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-lig-titulo">Ligação e sessão</h2></div>
+    <dl class="def-dados">
+      <div><dt>Projeto Supabase</dt><dd class="def-endereco"></dd></div>
+      <div class="def-conta" hidden><dt>Conta</dt><dd></dd></div>
+    </dl>
+    <p class="def-explica">A conta cria-se no painel do Supabase (não há registo na app). A palavra-passe também se muda lá, em Authentication › Users.</p>
+    <p class="alerta" role="alert"></p>
+    <div class="def-sim-nao def-confirmar-saida" hidden>
+      <button type="button" class="botao-sec perigo sim"></button>
+      <button type="button" class="botao-sec nao">Cancelar</button>
+    </div>
+    <div class="def-acoes">
+      <button type="button" class="botao-sec terminar">Terminar sessão</button>
+      <button type="button" class="botao-sec mudar">Mudar ligação</button>
+    </div>`;
+  caixa.querySelector('.def-endereco').textContent = estado.endereco() ?? '—';
+  estado.remoto?.cliente?.auth?.getSession?.().then(({ data }) => {
+    const email = data?.session?.user?.email;
+    if (!email || !caixa.isConnected) return;
+    const conta = caixa.querySelector('.def-conta');
+    conta.querySelector('dd').textContent = email;
+    conta.hidden = false;
+  }).catch(() => {});
+
+  const alerta = caixa.querySelector('.alerta');
+  const confirmar = caixa.querySelector('.def-confirmar-saida');
+  const acoes = [...caixa.querySelectorAll('.def-acoes button')];
+  let pedido = null;
+
+  async function sair(mudarLigacao, botao) {
+    alerta.textContent = '';
+    ocupar(acoes, true);
+    // Primeiro tenta enviar o que falta (sem esperar mais de 8 s por uma rede lenta).
+    await Promise.race([estado.sincronizar().catch(() => {}), new Promise((r) => { setTimeout(r, 8000); })]);
+    const n = estado.sync.pendentes();
+    if (!n) { await estado.terminarSessao({ mudarLigacao }); return; }
+    ocupar(acoes, false);
+    pedido = { mudarLigacao, botao };
+    const acao = mudarLigacao ? 'mudar a ligação' : 'terminar a sessão';
+    alerta.textContent = n === 1
+      ? `Há 1 alteração por enviar. Se ${acao} agora, perde-se.`
+      : `Há ${n} alterações por enviar. Se ${acao} agora, perdem-se.`;
+    confirmar.querySelector('.sim').textContent = mudarLigacao ? 'Mudar mesmo assim' : 'Terminar mesmo assim';
+    confirmar.hidden = false;
+    confirmar.querySelector('.nao').focus();
+  }
+
+  caixa.querySelector('.terminar').addEventListener('click', (e) => sair(false, e.currentTarget));
+  caixa.querySelector('.mudar').addEventListener('click', (e) => sair(true, e.currentTarget));
+  confirmar.querySelector('.nao').addEventListener('click', () => {
+    confirmar.hidden = true;
+    alerta.textContent = '';
+    pedido?.botao.focus();
+    pedido = null;
+  });
+  confirmar.querySelector('.sim').addEventListener('click', () => {
+    ocupar([...confirmar.querySelectorAll('button')], true);
+    estado.terminarSessao({ mudarLigacao: pedido?.mudarLigacao ?? false });
+  });
+}

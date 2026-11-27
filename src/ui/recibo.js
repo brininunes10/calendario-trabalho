@@ -4,6 +4,7 @@ import { estado } from '../app.js';
 import { caminhoAnexo } from '../dados/local.js';
 import { nomeMes, paraCent } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
+import { reduzirImagem, nomeReduzido, tipoDe, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
 
 const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
@@ -28,7 +29,8 @@ export async function abrirRecibo(ano, mes) {
     </div>
     <div class="campo">
       <label for="recibo-anexo">Anexo (opcional)</label>
-      <input id="recibo-anexo" name="anexo" type="file" accept="image/*,application/pdf">
+      <input id="recibo-anexo" name="anexo" type="file" accept="${ACCEPT}" aria-describedby="recibo-anexo-ajuda">
+      <span class="ajuda" id="recibo-anexo-ajuda">Fotografia ou PDF, até 10 MB. As fotografias são reduzidas antes de guardar.</span>
       ${doRecibo.length ? `<ul class="anexos-lista">${doRecibo.map((a) => `<li>${esc(a.nome)}</li>`).join('')}</ul>` : ''}
     </div>
     <button type="submit" class="botao">Guardar</button>`;
@@ -58,21 +60,33 @@ export async function abrirRecibo(ano, mes) {
     }
     const ficheiro = form.anexo.files[0] ?? null;
     const botao = form.querySelector('[type="submit"]');
-    const ocupado = (sim) => { botao.toggleAttribute('aria-busy', sim); botao.disabled = sim; };
+    const ocupado = (sim) => { botao.setAttribute('aria-busy', String(sim)); botao.disabled = sim; };
     ocupado(true);
     // Tudo o que pode falhar antes de gravar (a sessão, para o caminho do anexo) resolve-se primeiro.
     let opAnexo = null;
+    // Só fotografia (reduzida a JPEG) ou PDF, como nas notas.
+    let blob = null;
+    if (ficheiro) {
+      try {
+        blob = await reduzirImagem(ficheiro);
+      } catch (erro) {
+        alerta.textContent = erro.limite || erro.enorme || erro.tipo ? erro.message : 'Não foi possível ler o ficheiro. Escolha outro.';
+        form.anexo.focus();
+        ocupado(false);
+        return;
+      }
+    }
     try {
-      if (ficheiro) {
+      if (blob) {
         const id = crypto.randomUUID();
-        const nome = ficheiro.name || 'recibo';
+        const nome = nomeReduzido(ficheiro.name || 'recibo', ficheiro, blob);
         opAnexo = {
           tabela: 'anexos',
           tipo: 'insert',
-          ficheiro,
+          ficheiro: blob,
           linha: {
             id, nota_id: null, versao_id: null, recibo_ano: ano, recibo_mes: mes, licenca_id: null, pagamento_id: null,
-            caminho: caminhoAnexo(await estado.idPessoa(), id, nome), nome, tipo_mime: ficheiro.type || 'application/octet-stream', tamanho: ficheiro.size,
+            caminho: caminhoAnexo(await estado.idPessoa(), id, nome), nome, tipo_mime: blob.type || tipoDe(ficheiro) || 'application/octet-stream', tamanho: blob.size,
           },
         };
       }
