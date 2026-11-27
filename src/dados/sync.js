@@ -1,0 +1,136 @@
+// Sincronização: cada alteração grava logo na cópia local e entra na fila;
+// a fila é enviada por ordem quando há rede e depois puxa-se o que mudou no servidor.
+
+import { EDITAVEIS, SO_INSERCAO, TABELAS, chaveDe } from './local.js';
+
+const agoraIso = () => new Date().toISOString();
+const novoId = () => globalThis.crypto.randomUUID();
+
+// Hora como hora (o servidor devolve '+00:00', o aparelho 'Z' com milésimos).
+export const maisRecente = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
+
+function validar(op) {
+  if (!TABELAS.includes(op.tabela)) throw new Error(`tabela desconhecida: ${op.tabela}`);
+  if (SO_INSERCAO.includes(op.tabela) && op.tipo !== 'insert') {
+    throw new Error(`${op.tabela}: só se acrescentam linhas, nunca se alteram nem apagam`);
+  }
+  if (EDITAVEIS.includes(op.tabela) && op.tipo !== 'upsert' && op.tipo !== 'delete') {
+    throw new Error(`${op.tabela}: use upsert ou delete`);
+  }
+}
+
+export function criarSync(local, remoto) {
+  let n = 0;
+  let emCurso = null;
+  let primeira = true;
+  const ouvintes = new Set();
+  const avisar = () => { for (const fn of ouvintes) { try { fn(); } catch { /* um ouvinte não trava os outros */ } } };
+  const contar = async () => { n = (await local.fila()).length; avisar(); };
+  const pronto = contar();
+
+  async function aplicar(op) {
+    validar(op);
+    const quando = op.criada_no_aparelho ?? agoraIso();
+    const linha = { ...op.linha };
+    if (op.tipo === 'upsert' && !linha.atualizado_em) linha.atualizado_em = quando;
+    if (op.tipo === 'insert') {
+      const campo = op.tabela === 'anexos' ? 'criado_no_aparelho' : 'criada_no_aparelho';
+      if (!linha[campo]) linha[campo] = quando;
+    }
+    const completa = { tabela: op.tabela, tipo: op.tipo, linha, id_local: op.id_local ?? novoId(), criada_no_aparelho: quando };
+    await pronto;
+    await local.registar(completa);
+    await contar();
+  }
+
+  async function enviarFila() {
+    const fila = await local.fila();
+    let enviadas = 0;
+    for (const op of fila) {
+      try {
+        // O ficheiro vai antes da linha do anexo (a linha aponta para ele).
+        if (op.tabela === 'anexos') {
+          const blob = await local.lerFicheiro(op.linha.id);
+          if (blob) await remoto.enviarFicheiro(op.linha.caminho, blob);
+        }
+        await remoto.enviar(op);
+        await local.tirarDaFila(op.id_local);
+        enviadas++;
+        await contar();
+      } catch (erro) {
+        // Pára no primeiro erro: o resto espera, pela mesma ordem (pai antes dos filhos).
+        return { enviadas, falhadas: fila.length - enviadas, erro };
+      }
+    }
+    return { enviadas, falhadas: 0 };
+  }
+
+  async function juntar({ tabelas }, completo) {
+    // Linhas com alterações ainda na fila ficam como estão no aparelho.
+    const pendentes = new Set((await local.fila()).map((op) => `${op.tabela}:${chaveDe(op.tabela, op.linha)}`));
+    for (const [tabela, linhas] of Object.entries(tabelas ?? {})) {
+      if (!TABELAS.includes(tabela)) continue;
+      const atuais = new Map((await local.ler(tabela)).map((l) => [chaveDe(tabela, l), l]));
+      const gravar = [];
+      const vistas = new Set();
+      for (const l of linhas) {
+        const k = chaveDe(tabela, l);
+        vistas.add(k);
+        if (pendentes.has(`${tabela}:${k}`)) continue;
+        const aqui = atuais.get(k);
+        if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
+        gravar.push(l);
+      }
+      if (gravar.length) await local.gravar(tabela, gravar);
+      // Numa leitura completa, o que já não existe no servidor foi apagado noutro aparelho.
+      // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
+      if (completo && EDITAVEIS.includes(tabela)) {
+        const apagar = [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(`${tabela}:${k}`)).map(([, l]) => l);
+        if (apagar.length) await local.apagar(tabela, apagar);
+      }
+    }
+  }
+
+  async function correr() {
+    await pronto;
+    const r = await enviarFila();
+    if (r.falhadas) return r;
+    try {
+      // Na primeira vez em cada sessão lê-se tudo: apanha o que foi apagado ou gravado
+      // offline noutro aparelho (com atualizado_em anterior à última leitura).
+      const completo = primeira;
+      const desde = completo ? null : ((await local.lerMeta('desde')) ?? null);
+      const recebido = await remoto.puxar(desde);
+      await juntar(recebido, completo);
+      await local.gravarMeta('desde', recebido.agora);
+      primeira = false;
+      avisar();
+    } catch (erro) {
+      return { ...r, erro };
+    }
+    return r;
+  }
+
+  return {
+    pronto,
+    aplicar,
+    // Uma de cada vez: um pedido enquanto outra corre espera pela mesma.
+    sincronizar: () => (emCurso ??= correr().finally(() => { emCurso = null; })),
+    pendentes: () => n,
+    aoMudar: (fn) => { ouvintes.add(fn); return () => ouvintes.delete(fn); },
+  };
+}
+
+// Contexto para a lógica dos dias e totais (Tarefa 2).
+export async function ctxDe(local) {
+  const [anos, dias, licencas, recibos, pagamentos] = await Promise.all(
+    ['anos', 'dias', 'licencas', 'recibos', 'pagamentos'].map((t) => local.ler(t)),
+  );
+  return {
+    anos: new Map(anos.map((a) => [a.ano, a])),
+    marcacoes: new Map(dias.map((d) => [d.data, d.tipo])),
+    licencas,
+    recibos: new Map(recibos.map((r) => [`${r.ano}-${String(r.mes).padStart(2, '0')}`, { dias_pagos: r.dias_pagos, valor_cent: r.valor_cent ?? null }])),
+    pagamentos,
+  };
+}

@@ -1,0 +1,253 @@
+import 'fake-indexeddb/auto';
+import { test, expect, vi } from 'vitest';
+import { abrir } from '../src/dados/local.js';
+import { criarSync, ctxDe } from '../src/dados/sync.js';
+import { criarDemo } from '../src/dados/demo.js';
+import { criarRemoto } from '../src/dados/remoto.js';
+import { totaisMes, totaisAno } from '../src/logica/totais.js';
+import { ctx as sintetico } from './fixtures/calendario-sintetico.js';
+
+let n = 0;
+const nova = () => abrir(`teste-${++n}`);
+
+// Remoto falso: regista as chamadas e pode estar "sem rede".
+function remotoFalso() {
+  const r = {
+    semRede: false,
+    chamadas: [],
+    async puxar() {
+      if (r.semRede) throw new Error('sem rede');
+      return { tabelas: {}, agora: new Date().toISOString() };
+    },
+    async enviar(op) {
+      if (r.semRede) throw new Error('sem rede');
+      r.chamadas.push(['enviar', op.tabela, op]);
+    },
+    async enviarFicheiro(caminho, blob) {
+      if (r.semRede) throw new Error('sem rede');
+      r.chamadas.push(['ficheiro', caminho, await blob.text()]);
+    },
+    async urlTemporario(caminho) { return `url:${caminho}`; },
+  };
+  return r;
+}
+
+// Liga ou desliga a rede de um remoto verdadeiro (o da demonstração).
+function comRede(remoto) {
+  const r = { ...remoto, semRede: false };
+  for (const k of ['puxar', 'enviar', 'enviarFicheiro']) {
+    r[k] = (...a) => (r.semRede ? Promise.reject(new Error('sem rede')) : remoto[k](...a));
+  }
+  return r;
+}
+
+const dia = (data, tipo, atualizado_em) => ({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo, atualizado_em } });
+
+test('aplicar grava logo e fica pendente', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  expect(await local.ler('dias')).toEqual([{ data: '2026-11-05', tipo: 'ferias', atualizado_em: '2026-11-05T10:00:00.000Z' }]);
+  expect(sync.pendentes()).toBe(1);
+  expect(remoto.chamadas).toEqual([]);
+  // Uma nova instância (app reaberta) vê a mesma fila.
+  const outra = criarSync(local, remoto);
+  await outra.pronto;
+  expect(outra.pendentes()).toBe(1);
+});
+
+test('sincronizar envia por ordem e esvazia', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  const avisos = vi.fn();
+  sync.aoMudar(avisos);
+  await sync.aplicar({ tabela: 'notas', tipo: 'insert', linha: { id: 'n1' } });
+  await sync.aplicar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', data: '2026-11-05', tipo: 'outro', texto: 'a' } });
+  await sync.aplicar(dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'));
+  expect(sync.pendentes()).toBe(3);
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 3, falhadas: 0 });
+  expect(remoto.chamadas.map((c) => c[1])).toEqual(['notas', 'nota_versoes', 'dias']);
+  expect(sync.pendentes()).toBe(0);
+  expect(await local.fila()).toEqual([]);
+  expect(avisos).toHaveBeenCalled();
+});
+
+test('sem rede: mantém a fila e não perde nada', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  remoto.semRede = true;
+  await sync.aplicar({ tabela: 'notas', tipo: 'insert', linha: { id: 'n1' } });
+  await sync.aplicar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', data: '2026-11-05', tipo: 'outro', texto: 'escrito offline' } });
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 0, falhadas: 2 });
+  expect(sync.pendentes()).toBe(2);
+  expect((await local.ler('nota_versoes'))[0].texto).toBe('escrito offline');
+  // Falha a meio: o que já foi fica enviado, o resto espera, pela mesma ordem.
+  remoto.semRede = false;
+  const enviar = remoto.enviar;
+  remoto.enviar = async (op) => { if (op.tabela === 'nota_versoes') throw new Error('falhou'); return enviar(op); };
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 1, falhadas: 1 });
+  expect((await local.fila()).map((o) => o.tabela)).toEqual(['nota_versoes']);
+  remoto.enviar = enviar;
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 1, falhadas: 0 });
+  expect(sync.pendentes()).toBe(0);
+});
+
+test('anexo offline enviado depois', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  remoto.semRede = true;
+  await local.guardarFicheiro('a1', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
+  await sync.aplicar({ tabela: 'anexos', tipo: 'insert', linha: { id: 'a1', nota_id: 'n1', versao_id: 'v1', caminho: 'u/a1-x.svg', nome: 'x.svg', tipo_mime: 'image/svg+xml', tamanho: 6 } });
+  await sync.sincronizar();
+  expect(sync.pendentes()).toBe(1);
+  remoto.semRede = false;
+  await sync.sincronizar();
+  expect(remoto.chamadas.map((c) => c.slice(0, 2))).toEqual([['ficheiro', 'u/a1-x.svg'], ['enviar', 'anexos']]);
+  expect(remoto.chamadas[0][2]).toBe('<svg/>');
+  expect(await (await local.lerFicheiro('a1')).text()).toBe('<svg/>');
+});
+
+test('conflito em dias: ganha atualizado_em mais recente', async () => {
+  const servidor = criarDemo({ vazio: true });
+  const remoto = comRede(servidor);
+  const local = await nova();
+  const sync = criarSync(local, remoto);
+  // Aparelho A grava às 10h; o aparelho B (direto no servidor) grava às 11h.
+  await sync.aplicar(dia('2026-11-05', 'trabalho', '2026-11-05T10:00:00.000Z'));
+  await servidor.enviar(dia('2026-11-05', 'ferias', '2026-11-05T11:00:00.000Z'));
+  await sync.sincronizar();
+  expect((await local.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('ferias');
+  // Agora A grava mais tarde (12h, offline) e ganha quando volta a rede.
+  remoto.semRede = true;
+  await sync.aplicar(dia('2026-11-05', 'falta', '2026-11-05T12:00:00.000Z'));
+  await sync.sincronizar();
+  remoto.semRede = false;
+  await sync.sincronizar();
+  const noServidor = (await servidor.puxar(null)).tabelas.dias.find((d) => d.data === '2026-11-05');
+  expect(noServidor.tipo).toBe('falta');
+  expect((await local.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('falta');
+  // Hora em formatos diferentes (servidor devolve +00:00) compara-se como hora, não como texto.
+  await servidor.enviar(dia('2026-11-05', 'ferias', '2026-11-05T11:30:00+00:00'));
+  await sync.sincronizar();
+  expect((await local.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('falta');
+});
+
+test('mantém criada_no_aparelho na op', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await sync.aplicar({ tabela: 'notas', tipo: 'insert', linha: { id: 'n1' }, criada_no_aparelho: '2026-11-05T09:00:00.000Z' });
+  await sync.aplicar({ tabela: 'notas', tipo: 'insert', linha: { id: 'n2' } });
+  await sync.sincronizar();
+  const [op1, op2] = remoto.chamadas.map((c) => c[2]);
+  expect(op1.criada_no_aparelho).toBe('2026-11-05T09:00:00.000Z');
+  expect(op1.linha.criada_no_aparelho).toBe('2026-11-05T09:00:00.000Z');
+  expect(op2.criada_no_aparelho).toMatch(/^\d{4}-\d\d-\d\dT/);
+  expect(op2.linha.criada_no_aparelho).toBe(op2.criada_no_aparelho);
+  expect(op1.id_local).not.toBe(op2.id_local);
+  expect((await local.ler('notas')).find((x) => x.id === 'n1').criada_no_aparelho).toBe('2026-11-05T09:00:00.000Z');
+});
+
+test('notas, versões e anexos não se alteram nem apagam', async () => {
+  const sync = criarSync(await nova(), remotoFalso());
+  await expect(sync.aplicar({ tabela: 'notas', tipo: 'delete', linha: { id: 'n1' } })).rejects.toThrow();
+  await expect(sync.aplicar({ tabela: 'nota_versoes', tipo: 'upsert', linha: { id: 'v1' } })).rejects.toThrow();
+  await expect(sync.aplicar({ tabela: 'dias', tipo: 'insert', linha: { data: '2026-11-05', tipo: 'falta' } })).rejects.toThrow();
+  expect(sync.pendentes()).toBe(0);
+});
+
+test('apagar um dia e versão do servidor substitui a local', async () => {
+  const servidor = criarDemo({ vazio: true });
+  const local = await nova();
+  const sync = criarSync(local, servidor);
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  await sync.aplicar({ tabela: 'notas', tipo: 'insert', linha: { id: 'n1' } });
+  await sync.aplicar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', data: '2026-11-05', tipo: 'outro', texto: 'a' } });
+  await sync.sincronizar();
+  expect((await local.ler('nota_versoes'))[0].versao).toBe(1);
+  await sync.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-11-05' } });
+  expect(await local.ler('dias')).toEqual([]);
+  await sync.sincronizar();
+  expect((await servidor.puxar(null)).tabelas.dias).toEqual([]);
+  expect(await local.ler('dias')).toEqual([]);
+});
+
+test('demo + ctxDe dá o calendário sintético', async () => {
+  const local = await nova();
+  const sync = criarSync(local, criarDemo());
+  await sync.sincronizar();
+  const ctx = await ctxDe(local);
+  expect(ctx.anos.get(2026)).toMatchObject({ inicio: '2026-03-02', dias_ferias: 20, valor_diario_cent: 600, carnaval: true });
+  expect(ctx.recibos.get('2026-03')).toEqual({ dias_pagos: 22, valor_cent: 13200 });
+  for (let m = 1; m <= 12; m++) expect(totaisMes(2026, m, ctx, '2026-11-27')).toEqual(totaisMes(2026, m, sintetico, '2026-11-27'));
+  expect(totaisAno(2026, ctx, '2026-11-27')).toEqual(totaisAno(2026, sintetico, '2026-11-27'));
+  expect(await local.ler('notas')).toHaveLength(3);
+  const [anexo] = await local.ler('anexos');
+  expect(anexo.tipo_mime).toBe('image/svg+xml');
+  expect(await criarDemo().urlTemporario(anexo.caminho)).toMatch(/^data:image\/svg\+xml/);
+});
+
+// Cliente Supabase falso, só para ver o que o remoto pede.
+function clienteFalso({ existente = null, erroUpload = null } = {}) {
+  const log = [];
+  const consulta = (tabela) => {
+    const q = {
+      _linhas: [],
+      select: (...a) => (log.push([tabela, 'select', ...a]), q),
+      gt: (...a) => (log.push([tabela, 'gt', ...a]), q),
+      eq: (...a) => (log.push([tabela, 'eq', ...a]), q),
+      match: (...a) => (log.push([tabela, 'match', ...a]), q),
+      order: () => q,
+      range: () => q,
+      maybeSingle: () => Promise.resolve({ data: existente, error: null }),
+      upsert: (...a) => (log.push([tabela, 'upsert', ...a]), q),
+      delete: () => (log.push([tabela, 'delete']), q),
+      then: (ok, ko) => Promise.resolve({ data: [], error: null }).then(ok, ko),
+    };
+    return q;
+  };
+  const cliente = {
+    from: consulta,
+    storage: {
+      from: () => ({
+        upload: (...a) => (log.push(['storage', 'upload', ...a]), Promise.resolve({ data: null, error: erroUpload })),
+        createSignedUrl: (c, s) => Promise.resolve({ data: { signedUrl: `assinado:${c}:${s}` }, error: null }),
+      }),
+    },
+  };
+  return { log, createClient: (...a) => (log.push(['createClient', ...a]), cliente) };
+}
+
+test('remoto: inserções só de acrescentar, sem substituir ficheiros', async () => {
+  const f = clienteFalso();
+  const r = await criarRemoto({ url: 'https://x.supabase.co', chave: 'k', createClient: f.createClient });
+  expect(f.log[0][3]).toEqual({ auth: { persistSession: true, storageKey: 'ponto-sessao' } });
+  await r.enviar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', versao: null, criada_em: 'x', texto: 'a' } });
+  expect(f.log.at(-1)).toEqual(['nota_versoes', 'upsert', { id: 'v1', nota_id: 'n1', texto: 'a' }, { onConflict: 'id', ignoreDuplicates: true }]);
+  await r.enviarFicheiro('u/a1-x.svg', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
+  expect(f.log.at(-1)[4]).toMatchObject({ upsert: false, contentType: 'image/svg+xml' });
+  await expect(r.enviar({ tabela: 'notas', tipo: 'delete', linha: { id: 'n1' } })).rejects.toThrow();
+  expect(await r.urlTemporario('u/a1-x.svg')).toMatch(/^assinado:u\/a1-x\.svg:/);
+});
+
+test('remoto: ficheiro já enviado conta como enviado; outro erro falha', async () => {
+  const dup = clienteFalso({ erroUpload: { statusCode: '409', message: 'The resource already exists' } });
+  const r1 = await criarRemoto({ url: 'u', chave: 'k', createClient: dup.createClient });
+  await expect(r1.enviarFicheiro('u/a', new Blob(['x']))).resolves.toBeUndefined();
+  const mau = clienteFalso({ erroUpload: { statusCode: '403', message: 'not allowed' } });
+  const r2 = await criarRemoto({ url: 'u', chave: 'k', createClient: mau.createClient });
+  await expect(r2.enviarFicheiro('u/a', new Blob(['x']))).rejects.toBeTruthy();
+});
+
+test('remoto: dia mais antigo não substitui o do servidor', async () => {
+  const f = clienteFalso({ existente: { atualizado_em: '2026-11-05T11:00:00+00:00' } });
+  const r = await criarRemoto({ url: 'u', chave: 'k', createClient: f.createClient });
+  await r.enviar(dia('2026-11-05', 'falta', '2026-11-05T10:00:00.000Z'));
+  expect(f.log.some((l) => l[1] === 'upsert')).toBe(false);
+  await r.enviar(dia('2026-11-05', 'falta', '2026-11-05T12:00:00.000Z'));
+  expect(f.log.at(-1)).toEqual(['dias', 'upsert', { data: '2026-11-05', tipo: 'falta', atualizado_em: '2026-11-05T12:00:00.000Z' }, { onConflict: 'user_id,data' }]);
+});
