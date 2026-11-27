@@ -242,4 +242,3 @@
 }
 
 .dia-aviso { color: var(--erro); background: var(--card-2); border-radius: 12px; padding: 8px 12px; font-size: 14px; margin-bottom: 12px; }
-.dia-aviso:empty { display: none; }

@@ -94,8 +94,16 @@ Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
 
 Para mudar a palavra-passe, volte a **Authentication** → **Users** no Supabase, abra a conta e defina uma nova. A app não tem ecrã para isso.
 
+## 9. Depois de publicar: verificar uma vez
+
+Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se podem testar na app publicada. Depois de cada publicação que mexa nestes ficheiros, e antes de dar o trabalho por fechado:
+
+1. **Importar um Excel de teste.** Em **Definições** → **Importar Excel**, escolha um calendário inventado (sem dados reais). Deve aparecer o resumo do que vai ser gravado. Carregue em **Cancelar**, ou confirme e depois corrija à mão.
+2. **Abrir sem rede.** Com a app já aberta uma vez com rede, ligue o modo de avião e feche e volte a abrir a app (no iPhone, a partir do ecrã principal). Deve abrir no mês, com os dados do aparelho e o aviso **Sem rede: sincronização em pausa**, e não no ecrã **Ligar ao Supabase** nem em branco.
+3. **Voltar à rede.** Desligue o modo de avião. O aviso desaparece e as alterações feitas sem rede são enviadas.
+
 ## Se algo correr mal
 
-- **"Email ou palavra-passe errados":** confirme o email e a palavra-passe criados no passo 3. Se não se lembra da palavra-passe, defina outra em **Authentication** → **Users**.
+- **"E-mail ou palavra-passe errados":** confirme o e-mail e a palavra-passe criados no passo 3. Se não se lembra da palavra-passe, defina outra em **Authentication** → **Users**.
 - **"A conta ainda não está confirmada":** a conta foi criada sem **Auto Confirm User**. Em **Authentication** → **Users**, abra a conta e confirme-a, ou crie-a de novo com essa opção marcada.
 - **"Signups not allowed":** os registos estão desligados (passo 5) e a app não regista contas. Crie a conta no painel (passo 3).
