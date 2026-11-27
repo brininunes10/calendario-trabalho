@@ -124,3 +124,27 @@ test('aviso das férias transitadas, antes e depois de 30 de abril', async ({ pa
   await abrirAno(page, '2026-06-10');
   await expect(page.locator('.ano-aviso')).toHaveText('Tem 3 dias de férias do ano anterior, mas o prazo de 30 de abril já passou.');
 });
+
+test('ano futuro sem definições: Ano, Mês e Definições mostram as mesmas transitadas (sem gravar)', async ({ page }) => {
+  await abrirAno(page);
+  await page.getByRole('button', { name: 'Ano seguinte' }).click();
+  await expect(page.locator('.ano-ecra')).toHaveAttribute('data-ano', '2027');
+  const aviso = page.locator('.ano-aviso');
+  await expect(aviso).toContainText('de férias do ano anterior');
+  const n = Number((await aviso.textContent()).match(/Tem (\d+) dias?/)[1]);
+  expect(n).toBeGreaterThan(0);
+
+  // O resumo do ano no Mês (janeiro de 2027) usa os mesmos valores: 22 dias do ano + as transitadas.
+  await page.getByRole('button', { name: /^Janeiro:/ }).click();
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2027-01');
+  await expect(page.locator('.resumo-ano .numero').filter({ hasText: 'férias por gozar' }).locator('b')).toHaveText(String(22 + n));
+
+  await page.locator('a[data-secao="definicoes"]:visible').click();
+  await expect(page.locator('.definicoes')).toHaveAttribute('data-pronta', 'sim');
+  const def = page.getByRole('region', { name: /^Ano de / });
+  await def.getByRole('button', { name: 'Ano seguinte' }).click();
+  await expect(def.getByLabel('Férias transitadas')).toHaveValue(String(n));
+  // Nada foi gravado para 2027.
+  const anos = await page.evaluate(async () => (await import('/src/app.js')).estado.local.ler('anos'));
+  expect(anos.some((a) => a.ano === 2027)).toBe(false);
+});

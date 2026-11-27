@@ -5,6 +5,7 @@ import { estado, irPara } from '../app.js';
 import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisMes, totaisAno, comparacaoRecibo, pagamentosDoMes } from '../logica/totais.js';
+import { comProposta } from '../logica/anos.js';
 import { euros, nomeMes, nomeDia, diaEMes } from '../logica/formato.js';
 import { abrirDia } from './dia.js';
 import { abrirRecibo } from './recibo.js';
@@ -70,8 +71,10 @@ export function mostrarMes(el, { ano, mes }) {
   async function desenhar() {
     const minha = ++vez;
     const hoje = estado.hoje();
-    const [ctx, notas] = await Promise.all([estado.ctx(), lerNotas({ mes: chave })]);
+    const [lido, notas] = await Promise.all([estado.ctx(), lerNotas({ mes: chave })]);
     if (minha !== vez || !el.contains(raiz)) return;
+    // Ano sem linha: os valores propostos, como nas Definições (não se grava nada).
+    const ctx = comProposta(ano, lido, hoje);
     desenharGrelha(raiz.querySelector('.grelha'), ano, mes, ctx, notas, hoje);
     desenharResumo(raiz.querySelector('.resumo'), ano, mes, ctx, hoje);
     // Na lista do mês, por ordem do calendário.

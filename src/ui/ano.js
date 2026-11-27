@@ -4,6 +4,7 @@ import { estado, irPara } from '../app.js';
 import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisAno, comparacaoRecibo } from '../logica/totais.js';
+import { comProposta } from '../logica/anos.js';
 import { euros, nomeMes } from '../logica/formato.js';
 import { esc, aparencia, linhaLicenca } from './util.js';
 
@@ -59,7 +60,8 @@ export function mostrarAno(el, { ano }) {
   async function desenhar() {
     const minha = ++vez;
     const hoje = estado.hoje();
-    const ctx = await estado.ctx();
+    // Ano sem linha: os valores propostos, como nas Definições (não se grava nada).
+    const ctx = comProposta(ano, await estado.ctx(), hoje);
     if (minha !== vez || !el.contains(raiz)) return;
     const t = totaisAno(ano, ctx, hoje);
     desenharAviso(raiz.querySelector('.ano-aviso-lugar'), t);

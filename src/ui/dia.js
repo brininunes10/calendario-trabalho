@@ -3,7 +3,7 @@
 
 import { estado } from '../app.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
-import { diaDaSemana, intervalo, somarDias } from '../logica/datas.js';
+import { diaDaSemana, intervalo, somarDias, dataValida } from '../logica/datas.js';
 import { nomeDiaLongo, diaEMes } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
 import { aparencia, cartaoNota, lerNotas } from './util.js';
@@ -19,8 +19,6 @@ const TIPOS = [
 const NOME = Object.fromEntries(TIPOS.map(([t, n]) => [t, n]));
 const MAX_DIAS = 366;
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
-const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
-  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 // Dias úteis (seg–sex, sem feriado calculado, desde a data de início do ano) entre inicio e fim.
 // Devolve os que ficam com o tipo e, desses, os que é preciso gravar (os outros já o têm).
@@ -139,11 +137,13 @@ export function abrirDia(data) {
     if (!dataValida(fim)) return erro('Escolha a data final.');
     if (fim <= data) return erro(`Escolha uma data depois de ${diaEMes(data)}.`);
     if (fim > somarDias(data, MAX_DIAS)) return erro('Escolha uma data até um ano depois deste dia.');
-    const { uteis, gravar: mudar } = diasParaAplicar(data, fim, tipo, await estado.ctx());
+    const { gravar: mudar } = diasParaAplicar(data, fim, tipo, await estado.ctx());
     if (!(await gravar(mudar.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo } }))))) {
       return erro(ERRO_GRAVAR);
     }
-    aplicarEstado.textContent = `${uteis.length === 1 ? '1 dia marcado' : `${uteis.length} dias marcados`} como ${NOME[tipo]}.`;
+    // Conta só os dias que mudaram (os que já tinham o tipo ficam como estavam).
+    const n = mudar.length;
+    aplicarEstado.textContent = n ? `${n === 1 ? '1 dia alterado' : `${n} dias alterados`} para ${NOME[tipo]}.` : 'Esses dias já estavam marcados.';
   });
 
   corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota(null, { data }));

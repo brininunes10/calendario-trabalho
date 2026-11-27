@@ -93,8 +93,12 @@ test('"Aplicar até…" marca só os dias úteis (sem fins de semana nem feriado
   await folha.getByRole('button', { name: 'Férias', exact: true }).click();
   await folha.getByLabel('Até', { exact: true }).fill('2026-03-13');
   await folha.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(folha.getByRole('status')).toHaveText('10 dias marcados como Férias.');
+  // O dia 2 já ficou com Férias ao tocar e 10 a 12 já eram Férias: só 6 mudam.
+  await expect(folha.getByRole('status')).toHaveText('6 dias alterados para Férias.');
   await expect(page.locator('.grelha [aria-label$=", Férias"]')).toHaveCount(10);
+  // Outra vez: nada muda.
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('Esses dias já estavam marcados.');
   await expect(dia(page, '7 de março')).toHaveAttribute('aria-label', '7 de março, Fim de semana');
   await expect(dia(page, '16 de março')).toHaveAttribute('aria-label', '16 de março, Trabalho');
 
@@ -104,7 +108,7 @@ test('"Aplicar até…" marca só os dias úteis (sem fins de semana nem feriado
   await folha.getByRole('button', { name: 'Férias', exact: true }).click();
   await folha.getByLabel('Até', { exact: true }).fill('2026-06-12');
   await folha.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(folha.getByRole('status')).toHaveText('4 dias marcados como Férias.');
+  await expect(folha.getByRole('status')).toHaveText('3 dias alterados para Férias.');
   await expect(dia(page, '10 de junho')).toHaveAttribute('aria-label', '10 de junho, Feriado, Dia de Portugal');
   await expect(page.locator('.grelha [aria-label$=", Férias"]')).toHaveCount(4);
 });
@@ -247,7 +251,7 @@ test('"Aplicar até…" só grava os dias que mudam e não mexe antes do início
   const folha = folhaDoDia(page);
   await folha.getByLabel('Até', { exact: true }).fill('2026-03-20');
   await folha.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(folha.getByRole('status')).toHaveText('5 dias marcados como Trabalho.');
+  await expect(folha.getByRole('status')).toHaveText('1 dia alterado para Trabalho.');
   await expect(dia(page, '20 de março')).toHaveAttribute('aria-label', '20 de março, Trabalho, com nota');
   const m = await marcacoes();
   expect(m['2026-03-20']).toBe('trabalho');
@@ -261,7 +265,7 @@ test('"Aplicar até…" só grava os dias que mudam e não mexe antes do início
   await folha.getByRole('button', { name: 'Férias', exact: true }).click();
   await folha.getByLabel('Até', { exact: true }).fill('2026-03-04');
   await folha.getByRole('button', { name: 'Aplicar' }).click();
-  await expect(folha.getByRole('status')).toHaveText('3 dias marcados como Férias.');
+  await expect(folha.getByRole('status')).toHaveText('3 dias alterados para Férias.');
   const m2 = await marcacoes();
   expect(m2['2026-02-27']).toBeUndefined();
   expect([m2['2026-03-02'], m2['2026-03-03'], m2['2026-03-04']]).toEqual(['ferias', 'ferias', 'ferias']);

@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { ctx } from './fixtures/calendario-sintetico.js';
-import { anoNovo, propostaAno, HORA_POR_OMISSAO } from '../src/logica/anos.js';
+import { anoNovo, propostaAno, comProposta, HORA_POR_OMISSAO } from '../src/logica/anos.js';
+import { totaisAno } from '../src/logica/totais.js';
 import { pagamentosDoMes } from '../src/logica/totais.js';
 import { prepararImportacao } from '../src/logica/importar-excel.js';
 
@@ -73,4 +74,14 @@ test('importação de um ano novo usa a configuração dada', () => {
   // Dezembro de 2027: 23 dias seg–sex menos 1/12 e 8/12 = 21; 4/1 marcado conta também.
   expect(p.subsidioCent).toBe(22 * 500);
   expect(p.gravar).toEqual([['2027-01-04', 'trabalho']]);
+});
+
+test('vistas de um ano futuro sem linha usam a proposta (sem a gravar): as transitadas batem com as Definições', () => {
+  const visto = comProposta(2027, ctx, '2026-11-27');
+  expect(visto.anos.get(2027)).toEqual(propostaAno(2027, ctx, '2026-11-27'));
+  expect(totaisAno(2027, visto, '2026-11-27').feriasTransitadas).toBe(14);
+  expect(ctx.anos.has(2027)).toBe(false); // o contexto original fica igual
+  // Com linha, ou sem ano anterior: o mesmo contexto.
+  expect(comProposta(2026, ctx, '2026-11-27')).toBe(ctx);
+  expect(comProposta(2029, ctx, '2026-11-27')).toBe(ctx);
 });

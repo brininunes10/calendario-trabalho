@@ -2,9 +2,15 @@
 // - Ficheiros da app e abrir a app (mesma origem): rede primeiro; o que veio da rede fica na cache
 //   e serve quando não há rede. Assim uma publicação nova chega logo, sem mudar nada aqui.
 // - Cliente do Supabase na CDN (versão fixa no endereço, nunca muda): cache primeiro.
+//   Ao abrir a app, se a rede demorar mais de 3 s, serve a cópia guardada (e a resposta da rede,
+//   quando chegar, fica na cache para a próxima vez).
 // - API e ficheiros do Supabase: o service worker não lhes toca (os dados vivem no IndexedDB).
+//
+// VERSAO: só é preciso mudar se este ficheiro mudar de forma que obrigue a deitar fora a cache antiga.
 
-const CACHE = 'ponto-v2';
+const VERSAO = 2;
+const CACHE = `ponto-v${VERSAO}`;
+const ESPERA_NAVEGACAO_MS = 3000;
 const INICIO = ['./', 'index.html'];
 
 self.addEventListener('install', (e) => {
@@ -24,16 +30,27 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-async function redePrimeiro(pedido, chave) {
+// esperaMs: ao fim deste tempo sem resposta, serve a cópia guardada (se houver); a rede continua
+// e o que trouxer fica na cache (aoTerminar = e.waitUntil, para o service worker não parar antes).
+async function redePrimeiro(pedido, chave, { esperaMs = 0, aoTerminar } = {}) {
   const cache = await caches.open(CACHE);
-  try {
-    const resposta = await fetch(pedido);
+  const rede = fetch(pedido).then(async (resposta) => {
     if (resposta.ok) await cache.put(chave, resposta.clone());
     return resposta;
+  });
+  aoTerminar?.(rede.catch(() => {}));
+  let relogio;
+  const lenta = esperaMs > 0 && new Promise((ok) => { relogio = setTimeout(ok, esperaMs); })
+    .then(() => cache.match(chave))
+    .then((guardado) => guardado ?? rede); // sem cópia guardada, espera pela rede
+  try {
+    return await (lenta ? Promise.race([rede, lenta]) : rede);
   } catch (erro) {
     const guardado = await cache.match(chave);
     if (guardado) return guardado;
     throw erro;
+  } finally {
+    clearTimeout(relogio);
   }
 }
 
@@ -52,8 +69,9 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(pedido.url);
   if (url.origin === self.location.origin) {
     // Abrir a app (com ou sem ?demo, ?hoje=…) guarda-se sempre como o mesmo index.html.
-    const chave = pedido.mode === 'navigate' ? new URL('index.html', self.registration.scope).href : pedido;
-    e.respondWith(redePrimeiro(pedido, chave));
+    const navegar = pedido.mode === 'navigate';
+    const chave = navegar ? new URL('index.html', self.registration.scope).href : pedido;
+    e.respondWith(redePrimeiro(pedido, chave, navegar ? { esperaMs: ESPERA_NAVEGACAO_MS, aoTerminar: (p) => e.waitUntil(p) } : {}));
     return;
   }
   if (url.hostname === 'cdn.jsdelivr.net' && /@\d+\.\d+\.\d+/.test(url.pathname)) {

@@ -29,3 +29,10 @@ export function anoNovo(ano, ctx, hoje) {
   if (ano > Number(hoje.slice(0, 4))) return null;
   return propostaAno(ano, ctx, hoje);
 }
+
+// Contexto para mostrar um ano: sem linha, usa a proposta (em memória, nunca gravada), como as
+// Definições. Assim Mês, Ano e Definições mostram as mesmas transitadas para um ano futuro.
+export function comProposta(ano, ctx, hoje) {
+  const proposta = propostaAno(ano, ctx, hoje);
+  return proposta ? { ...ctx, anos: new Map(ctx.anos).set(ano, proposta) } : ctx;
+}

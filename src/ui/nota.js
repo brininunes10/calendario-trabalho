@@ -6,14 +6,13 @@ import { estado } from '../app.js';
 import { caminhoAnexo } from '../dados/local.js';
 import { TIPOS_NOTA, historico, pessoasUsadas } from '../logica/notas.js';
 import { dataLonga, diaEMes } from '../logica/formato.js';
+import { dataValida } from '../logica/datas.js';
 import { abrirFolha } from './folha.js';
 import { esc, dataHora } from './util.js';
 import { reduzirImagem, nomeReduzido, ACCEPT, TIPOS_ACEITES, TIPOS_IMAGEM } from './imagem.js';
 
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
 const CINCO_MIN = 5 * 60 * 1000;
-const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
-  && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 const hora = (h) => (h ? String(h).slice(0, 5) : null);
 const limpo = (s) => (s ?? '').trim() || null;
 let n = 0;
