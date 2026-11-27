@@ -81,6 +81,60 @@ test('nova nota a partir do dia: tipo, hora, pessoa sugerida, texto e anexos', a
   const c = cartao(page, 'Consulta no centro de saúde');
   await expect(c).toContainText('criada a ');
   await expect(c).toContainText('Chefia de exemplo');
+
+  // O PDF abre-se noutra janela; a fotografia mostra-se na folha.
+  await c.click();
+  const aberta = editor(page, 'Nota de 24 de novembro');
+  await aberta.getByRole('button', { name: 'atestado.pdf', exact: true }).click();
+  const pdf = editor(page, 'atestado.pdf');
+  await expect(pdf.getByRole('link', { name: 'Abrir o PDF' })).toHaveAttribute('href', /^blob:/);
+  await page.keyboard.press('Escape');
+  await aberta.getByRole('button', { name: 'declaracao.jpg', exact: true }).click();
+  const foto = editor(page, 'declaracao.jpg');
+  await expect(foto.locator('img')).toHaveAttribute('src', /^blob:/);
+  await expect(foto.getByRole('link', { name: 'Abrir noutra janela' })).toBeVisible();
+});
+
+test('SVG e outros tipos que não são fotografia nem PDF são recusados', async ({ page }) => {
+  await abrirMes(page);
+  await irParaNotas(page);
+  await page.getByRole('button', { name: 'Nova nota' }).click();
+  const nota = editor(page, 'Nova nota');
+  const campo = nota.getByLabel('Juntar fotografia ou ficheiro');
+  await expect(campo).toHaveAttribute('accept', 'image/jpeg,image/png,image/heic,image/heif,image/webp,application/pdf');
+  await campo.setInputFiles([
+    { name: 'desenho.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>') },
+    { name: 'pagina.html', mimeType: 'text/html', buffer: Buffer.from('<script>alert(1)</script>') },
+  ]);
+  await expect(nota.getByRole('alert')).toContainText('desenho.svg: este tipo de ficheiro não é aceite');
+  await expect(nota.getByRole('alert')).toContainText('pagina.html: este tipo de ficheiro não é aceite');
+  await expect(nota.locator('.anexos-novos li')).toHaveCount(0);
+});
+
+test('"Arquivar" parte da versão guardada; com alterações por guardar pede para decidir', async ({ page }) => {
+  await abrirMes(page);
+  await irParaNotas(page);
+  const original = 'Na próxima semana a entrada é às 8:00 (exemplo).';
+  await cartao(page, original).click();
+  let nota = editor(page, 'Nota de 18 de novembro');
+  await nota.getByLabel('Texto').fill('Texto mudado e não guardado');
+  await nota.getByRole('button', { name: 'Arquivar' }).click();
+  await expect(nota.getByRole('alert')).toHaveText('Há alterações por guardar. Guarde-as primeiro ou feche a nota sem guardar.');
+  await expect(nota).toBeVisible();
+  const daNota = async () => (await ler(page, 'nota_versoes')).filter((x) => x.nota_id === '33333333-0000-4000-8000-000000000005');
+  expect(await daNota()).toHaveLength(1);
+
+  // Fechar sem guardar e arquivar: a versão arquivada tem o texto guardado.
+  await page.keyboard.press('Escape');
+  await expect(nota).toHaveCount(0);
+  await cartao(page, original).click();
+  nota = editor(page, 'Nota de 18 de novembro');
+  await nota.getByRole('button', { name: 'Arquivar' }).click();
+  await expect(nota).toHaveCount(0);
+  const vs = await daNota();
+  expect(vs).toHaveLength(2);
+  expect(vs.every((v) => v.texto === original)).toBe(true);
+  expect(vs.filter((v) => v.arquivada)).toHaveLength(1);
 });
 
 test('editar cria uma versão nova; o histórico mostra as duas, a antiga intacta', async ({ page }) => {
@@ -173,6 +227,8 @@ test('esconder um anexo e arquivar criam versões; "Mostrar arquivadas" volta a 
   await nota.getByRole('button', { name: 'Declaração de presença.svg', exact: true }).click();
   const ver = editor(page, 'Declaração de presença.svg');
   await expect(ver.locator('img')).toHaveAttribute('src', /^(blob|data):/);
+  // SVG: só como imagem, nunca noutra janela (correria código na origem da app).
+  await expect(ver.getByRole('link')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   await nota.getByRole('button', { name: 'Esconder Declaração de presença.svg' }).click();
@@ -257,6 +313,9 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   await expect(imp).toBeVisible();
   await expect(page.locator('#app')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
+  // Depois de imprimir, a vista sai do DOM.
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  await expect(imp).toHaveCount(0);
 
   // Junho tem um anexo: aparece por nome e data.
   await filtrarMes(page, 'junho de 2026');

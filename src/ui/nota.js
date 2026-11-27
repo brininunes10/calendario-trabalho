@@ -8,7 +8,7 @@ import { TIPOS_NOTA, historico, pessoasUsadas } from '../logica/notas.js';
 import { dataLonga, diaEMes } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
 import { esc, dataHora } from './util.js';
-import { reduzirImagem, nomeReduzido } from './imagem.js';
+import { reduzirImagem, nomeReduzido, ACCEPT, TIPOS_ACEITES, TIPOS_IMAGEM } from './imagem.js';
 
 const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
 const CINCO_MIN = 5 * 60 * 1000;
@@ -114,28 +114,38 @@ export async function abrirAnexo(a) {
   const corpo = document.createElement('div');
   corpo.className = 'anexo-ver';
   corpo.innerHTML = '<p class="aviso-anexo" role="status">A abrir…</p>';
-  let local = null;
-  const folha = abrirFolha(corpo, { titulo: a.nome, aoFechar: () => { if (local) URL.revokeObjectURL(local); } });
-  let url;
+  let url = null;
+  let fechada = false;
+  // Ligações de objeto (do aparelho ou do servidor de exemplo) libertam-se ao fechar,
+  // também se a folha fechou antes de o ficheiro chegar.
+  const libertar = () => { if (url?.startsWith('blob:')) URL.revokeObjectURL(url); };
+  const folha = abrirFolha(corpo, { titulo: a.nome, aoFechar: () => { fechada = true; libertar(); } });
+  const tipo = (a.tipo_mime ?? '').toLowerCase();
   try {
     const blob = await estado.local.lerFicheiro(a.id).catch(() => null);
-    if (blob) url = local = URL.createObjectURL(blob);
+    // O tipo do registo manda (não o do ficheiro guardado).
+    if (blob) url = URL.createObjectURL(new Blob([blob], { type: tipo || 'application/octet-stream' }));
     else url = await estado.remoto.urlTemporario(a.caminho);
   } catch (erro) {
     console.error(erro);
-    corpo.querySelector('.aviso-anexo').textContent = 'Não foi possível abrir o anexo. Confirme a ligação à internet e tente outra vez.';
+    if (!fechada) corpo.querySelector('.aviso-anexo').textContent = 'Não foi possível abrir o anexo. Confirme a ligação à internet e tente outra vez.';
     return folha;
   }
-  const imagem = (a.tipo_mime ?? '').startsWith('image/');
+  if (fechada) { libertar(); return folha; }
+  // Mostra-se como <img> (um SVG numa <img> não corre código). Noutra janela só PDF e fotografias.
+  const imagem = tipo.startsWith('image/');
+  const abrirFora = TIPOS_ACEITES.includes(tipo);
   corpo.innerHTML = `${imagem ? '<img alt="">' : ''}
     <p class="anexo-info">${esc([tamanho(a.tamanho), quandoAnexo(a) && `junto a ${dataHora(quandoAnexo(a))}`].filter(Boolean).join(' · '))}</p>
-    <a class="botao" target="_blank" rel="noopener">${imagem ? 'Abrir noutra janela' : 'Abrir o ficheiro'}</a>`;
+    ${abrirFora ? `<a class="botao" target="_blank" rel="noopener">${TIPOS_IMAGEM.includes(tipo) ? 'Abrir noutra janela' : 'Abrir o PDF'}</a>` : ''}
+    ${!imagem && !abrirFora ? '<p class="aviso-anexo">Este tipo de ficheiro não se pode abrir aqui.</p>' : ''}`;
   if (imagem) {
     const img = corpo.querySelector('img');
     img.alt = a.nome;
     img.src = url;
   }
-  corpo.querySelector('a').href = url;
+  const ligacao = corpo.querySelector('a');
+  if (ligacao) ligacao.href = url;
   return folha;
 }
 
@@ -190,7 +200,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
       <ul class="anexos-atuais"></ul>
       <ul class="anexos-novos"></ul>
       <details class="anexos-escondidos"><summary></summary><ul></ul></details>
-      <label class="botao-sec juntar">Juntar fotografia ou ficheiro<input type="file" accept="image/*,application/pdf" multiple></label>
+      <label class="botao-sec juntar">Juntar fotografia ou ficheiro<input type="file" accept="${ACCEPT}" multiple></label>
       <p class="ajuda">As fotografias são reduzidas antes de guardar. Ficheiros até 10 MB.</p>
     </section>
     <div class="nota-acoes">
@@ -264,8 +274,11 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
         x.nome = nomeReduzido(f.name || 'anexo', f, blob);
         x.pronto = true;
       }).catch((erro) => {
-        novos.splice(novos.indexOf(x), 1);
-        erros.push(erro.limite ? `${x.nome}: o ficheiro tem mais de 10 MB. Escolha um mais pequeno.` : `${x.nome}: não foi possível ler o ficheiro.`);
+        // Pode já ter sido tirado com "Tirar" enquanto se preparava.
+        const i = novos.indexOf(x);
+        if (i >= 0) novos.splice(i, 1);
+        const motivo = erro.limite || erro.enorme || erro.tipo ? erro.message : 'Não foi possível ler o ficheiro.';
+        erros.push(`${x.nome}: ${motivo.charAt(0).toLowerCase()}${motivo.slice(1)}`);
       }).finally(() => {
         desenharAnexos();
         alerta.textContent = erros.join(' ');
@@ -278,8 +291,28 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
   const botoes = [...form.querySelectorAll('.nota-acoes button')];
   const ocupado = (sim) => { for (const b of botoes) { b.setAttribute('aria-busy', String(sim)); b.disabled = sim; } };
 
+  // Campos como estão no formulário.
+  function lerFormulario(arquivada) {
+    const f = form.elements;
+    return campos({
+      data: f.data.value,
+      tipo: form.querySelector('input[name="tipo"]:checked')?.value ?? null,
+      hora_entrada: f.entrada.value || null,
+      hora_saida: f.saida.value || null,
+      pessoa: f.pessoa.value,
+      texto: f.texto.value,
+      arquivada,
+      anexos_ocultos: [...ocultos],
+    });
+  }
+
   async function gravar({ arquivar = null } = {}) {
     alerta.textContent = '';
+    // Arquivar parte da última versão guardada. Com alterações por guardar, não adivinha: pede para decidir.
+    if (arquivar != null && (!iguais(lerFormulario(base.arquivada), base) || novos.length)) {
+      alerta.textContent = 'Há alterações por guardar. Guarde-as primeiro ou feche a nota sem guardar.';
+      return;
+    }
     const tipo = form.querySelector('input[name="tipo"]:checked')?.value ?? null;
     const f = form.elements;
     const dia = f.data.value;
@@ -288,16 +321,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
     ocupado(true);
     try {
       await Promise.all(preparos);
-      const valores = campos({
-        data: dia,
-        tipo,
-        hora_entrada: f.entrada.value || null,
-        hora_saida: f.saida.value || null,
-        pessoa: f.pessoa.value,
-        texto: f.texto.value,
-        arquivada: arquivar ?? base.arquivada,
-        anexos_ocultos: [...ocultos],
-      });
+      const valores = arquivar != null ? { ...base, arquivada: arquivar } : lerFormulario(base.arquivada);
       const prontos = novos.filter((x) => x.pronto);
       if (existe && iguais(valores, base) && !prontos.length) { folha.fechar(); return; }
 

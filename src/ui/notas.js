@@ -198,12 +198,10 @@ async function exportarPdf({ lista, tabelas }, f) {
     </article>`;
   }).join('');
 
-  let caixa = document.querySelector('.impressao');
-  if (!caixa) {
-    caixa = document.createElement('section');
-    caixa.className = 'impressao';
-    document.body.append(caixa);
-  }
+  document.querySelector('.impressao')?.remove();
+  const caixa = document.createElement('section');
+  caixa.className = 'impressao';
+  document.body.append(caixa);
   caixa.innerHTML = `<header class="imp-topo">
       <h1>Notas · Ponto</h1>
       <p>Período: ${esc(periodo)}</p>
@@ -212,5 +210,7 @@ async function exportarPdf({ lista, tabelas }, f) {
     </header>
     ${recibos}
     <section class="imp-notas">${notasHtml || '<p>Nenhuma nota com estes filtros.</p>'}</section>`;
+  // Depois de imprimir, a vista sai do DOM (não fica uma cópia das notas escondida na página).
+  addEventListener('afterprint', () => caixa.remove(), { once: true });
   window.print();
 }

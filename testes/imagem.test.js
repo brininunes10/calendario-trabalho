@@ -1,11 +1,12 @@
 import { test, expect } from 'vitest';
-import { reduzirImagem, medidas, nomeReduzido, LIMITE } from '../src/ui/imagem.js';
+import { reduzirImagem, medidas, nomeReduzido, tipoDe, LIMITE, LIMITE_ENTRADA, ACCEPT } from '../src/ui/imagem.js';
 
 // Descodificador e tela simulados: guardam o que lhes pedem.
 function simulacao(largura, altura, { falha = false } = {}) {
   const pedido = {};
   return {
     pedido,
+    medir: async () => (falha ? null : { width: largura, height: altura }),
     decodificar: async () => {
       if (falha) throw new Error('formato desconhecido');
       return { width: largura, height: altura, close() { pedido.fechada = true; } };
@@ -72,15 +73,38 @@ test('imagem que o browser não sabe ler (HEIC): fica a original se tiver até 1
 });
 
 test('fotografia com mais de 10 MB que reduz bem é aceite', async () => {
-  const s = simulacao(8000, 6000);
+  const s = simulacao(6000, 4500);
   const r = await reduzirImagem(new Blob([new Uint8Array(LIMITE + 1)], { type: 'image/jpeg' }), 2000, s);
   expect(r.type).toBe('image/jpeg');
   expect(s.pedido.tela).toEqual({ w: 2000, h: 1500 });
 });
 
-test('SVG passa intacto (desenho vetorial)', async () => {
-  const svg = new Blob(['<svg/>'], { type: 'image/svg+xml' });
-  expect(await reduzirImagem(svg, 2000, simulacao(1, 1))).toBe(svg);
+test('SVG, HTML e outros tipos são recusados (poderiam correr código na origem da app)', async () => {
+  for (const type of ['image/svg+xml', 'text/html', 'image/gif', 'application/octet-stream', '']) {
+    const s = simulacao(1, 1);
+    await expect(reduzirImagem(new Blob(['<svg onload="alert(1)"/>'], { type }), 2000, s)).rejects.toThrow('Este tipo de ficheiro não é aceite');
+    expect(s.pedido.tela).toBeUndefined();
+  }
+  expect(ACCEPT).toBe('image/jpeg,image/png,image/heic,image/heif,image/webp,application/pdf');
+});
+
+test('HEIC sem tipo reconhece-se pela extensão', () => {
+  expect(tipoDe(new File(['x'], 'IMG_1.HEIC'))).toBe('image/heic');
+  expect(tipoDe(new File(['x'], 'x.svg'))).toBe('');
+  expect(tipoDe(new Blob(['x'], { type: 'image/jpg' }))).toBe('image/jpeg');
+});
+
+test('fotografia com mais de 50 MB ou mais de 40 megapíxeis é recusada antes de descodificar', async () => {
+  const s1 = simulacao(2000, 1000);
+  let decodificou = false;
+  s1.decodificar = async () => { decodificou = true; return { width: 1, height: 1 }; };
+  await expect(reduzirImagem(new Blob([new Uint8Array(LIMITE_ENTRADA + 1)], { type: 'image/jpeg' }), 2000, s1)).rejects.toThrow('mais de 50 MB ou de 40 megapíxeis');
+  const s2 = simulacao(8000, 5001);
+  s2.decodificar = s1.decodificar;
+  await expect(reduzirImagem(new Blob(['x'], { type: 'image/png' }), 2000, s2)).rejects.toThrow('40 megapíxeis');
+  expect(decodificou).toBe(false);
+  // 8000 × 5000 = 40 MP: ainda passa.
+  expect((await reduzirImagem(new Blob(['x'], { type: 'image/png' }), 2000, simulacao(8000, 5000))).type).toBe('image/jpeg');
 });
 
 test('nomeReduzido troca a extensão para .jpg só quando o ficheiro mudou', () => {
