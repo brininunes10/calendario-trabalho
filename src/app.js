@@ -9,6 +9,7 @@ import { criarSync, ctxDe } from './dados/sync.js';
 import { criarRemoto } from './dados/remoto.js';
 import { criarDemo, QUEM as PESSOA_DEMO } from './dados/demo.js';
 import { mostrarMes as desenharMes } from './ui/mes.js';
+import { mostrarAno as desenharAno } from './ui/ano.js';
 import { mostrarNotas } from './ui/notas.js';
 import { mostrarLigar, mostrarEntrar, configValida } from './ui/entrar.js';
 
@@ -182,6 +183,7 @@ let conteudo;
 let zonaSync;
 let erroSync = null;
 let mesVisto = null; // { ano, mes } do último mês mostrado
+let anoVisto = null; // ano da última vista de ano
 
 function montarShell() {
   const links = SECOES.map(([id, nome]) => `<a href="#${id}" data-secao="${id}">${nome}</a>`).join('');
@@ -202,7 +204,8 @@ function montarShell() {
     if (!a) return;
     e.preventDefault();
     // Tocar em "Mês" estando no Mês volta ao mês de hoje.
-    const params = a.dataset.secao === 'mes' && estado.secao === 'mes' ? hojeComoMes() : undefined;
+    const igual = a.dataset.secao === estado.secao;
+    const params = igual && a.dataset.secao === 'mes' ? hojeComoMes() : igual && a.dataset.secao === 'ano' ? { ano: hojeComoMes().ano } : undefined;
     irPara(a.dataset.secao, params, { focar: true });
   });
   irPara('mes');
@@ -215,7 +218,7 @@ function hojeComoMes() {
 
 export function irPara(secao, params, { focar = false } = {}) {
   if (!conteudo) return;
-  const secoes = { mes: mostrarMes, ano: porFazer, notas: mostrarNotas, definicoes: porFazer };
+  const secoes = { mes: mostrarMes, ano: mostrarAno, notas: mostrarNotas, definicoes: porFazer };
   const mostrar = secoes[secao];
   if (!mostrar) throw new Error(`secção desconhecida: ${secao}`);
   const mudou = estado.secao !== secao;
@@ -233,6 +236,11 @@ export function irPara(secao, params, { focar = false } = {}) {
 function mostrarMes(el, { ano, mes }) {
   mesVisto = ano && mes ? { ano, mes } : (mesVisto ?? hojeComoMes());
   desenharMes(el, mesVisto);
+}
+
+function mostrarAno(el, { ano }) {
+  anoVisto = ano ?? anoVisto ?? hojeComoMes().ano;
+  desenharAno(el, { ano: anoVisto });
 }
 
 function porFazer(el, _params, secao) {

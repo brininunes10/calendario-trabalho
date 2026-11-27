@@ -160,7 +160,7 @@ test('demonstração abre em novembro de 2026 com a navegação certa', async ({
   await expect(nav.getByRole('link', { name: 'Mês' })).toHaveAttribute('aria-current', 'page');
 
   await nav.getByRole('link', { name: 'Ano' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Ano' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '2026' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Ano' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Notas' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Notas' })).toBeVisible();

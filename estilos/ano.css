@@ -1,0 +1,82 @@
+/* Vista do ano. */
+
+.ano-ecra { display: grid; gap: 14px; max-width: 980px; }
+.ano-ecra > * { min-width: 0; }
+.ano-ecra .topo { margin-bottom: 0; }
+.ano-resumo { border-radius: var(--r-painel); padding: 16px; }
+.ano-aviso {
+  font-size: 15px; color: var(--ink); background: var(--card-2); border-radius: 14px; padding: 10px 14px;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.ferias { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+.ferias-linha { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--ink-2); }
+.ferias-linha dd { margin: 0; color: var(--ink); font-weight: 600; }
+
+/* Meses em miniatura */
+.ano-meses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.mini {
+  display: flex; flex-direction: column; gap: 6px; text-align: left; min-height: 44px;
+  padding: 10px; border-radius: 14px; background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform var(--t-toque) var(--ease-out);
+}
+.mini:active { transform: scale(.97); }
+.mini-nome { font-size: 13px; font-weight: 600; color: var(--ink); }
+.mini-grelha { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.c { display: block; aspect-ratio: 1; border-radius: 2px; background: var(--card); box-shadow: inset 0 0 0 1px rgba(213, 221, 232, .9); }
+.c.vazio { background: transparent; box-shadow: none; }
+.c.fer { background: var(--fer-bg); box-shadow: none; }
+.c.lic { background: var(--lic-bg); box-shadow: none; }
+.c.hol { background: var(--hol-bg); box-shadow: none; }
+.c.we { background: var(--we-bg); box-shadow: none; }
+.c.fa { background: repeating-linear-gradient(135deg, var(--fa-risca) 0 2px, transparent 2px 4px), var(--fa-bg); box-shadow: none; }
+.c.tl { background: repeating-linear-gradient(135deg, var(--tl-risca) 0 2px, var(--card) 2px 4px); }
+.c.fora { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* Tabela */
+.ano-tabela-bloco { min-width: 0; }
+.ano-rolar {
+  overflow-x: auto; border-radius: 14px;
+  /* Sombras nas margens mostram que há mais para os lados. */
+  background:
+    linear-gradient(to right, var(--card) 30%, transparent) 0 0 / 32px 100% local no-repeat,
+    linear-gradient(to left, var(--card) 30%, transparent) 100% 0 / 32px 100% local no-repeat,
+    radial-gradient(farthest-side at 100% 50%, rgba(85, 96, 113, .35), transparent) 100% 0 / 10px 100% scroll no-repeat,
+    var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+  -webkit-overflow-scrolling: touch;
+}
+.ano-tabela { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ano-tabela caption { text-align: left; padding: 12px 12px 8px; font-weight: 650; font-size: 16px; position: sticky; left: 0; }
+.ano-tabela th, .ano-tabela td { padding: 9px 12px; text-align: right; white-space: nowrap; border-top: 1px solid var(--line); }
+.ano-tabela thead th { font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.ano-tabela tbody th, .ano-tabela tfoot th, .ano-tabela thead th:first-child {
+  text-align: left; font-weight: 600; position: sticky; left: 0; background: var(--card);
+}
+.ano-tabela td.dif { color: var(--ink); }
+.ano-tabela tfoot th, .ano-tabela tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+.ano-dica { display: none; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+
+@media (max-width: 899px) {
+  .ano-tabela th, .ano-tabela td { padding: 9px 10px; }
+  .ano-dica { display: block; }
+  .ano-rolar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+
+@media (min-width: 900px) {
+  .ano-ecra { grid-template-columns: minmax(0, 1fr) 340px; column-gap: 24px; align-items: start; }
+  .ano-ecra .topo, .ano-aviso-lugar:empty { grid-column: 1 / -1; }
+  .ano-aviso-lugar { grid-column: 1 / -1; }
+  .ano-meses { grid-column: 1; grid-row: 3 / span 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .ano-resumo { grid-column: 2; grid-row: 3 / span 3; }
+  .ano-ecra .legenda { grid-column: 1; margin-top: 0; }
+  .ano-tabela-bloco { grid-column: 1 / -1; }
+  .ano-tabela { min-width: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .mini:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+}
+@media (prefers-reduced-motion: reduce) { .mini:active { transform: none; } }
+@media (prefers-reduced-transparency: reduce) {
+  .ano-resumo { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
