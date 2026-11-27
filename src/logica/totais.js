@@ -70,6 +70,8 @@ export function comparacaoRecibo(tm, recibo, valorDiarioCent) {
       diasPagos: null,
       diferencaDias,
       diferencaCent: diferencaDias * valorDiarioCent,
+      esperadoCent: tm.uteisCalendario * valorDiarioCent, // o que o calendário diz que se vai receber
+      pagoCent: null,
     };
   }
   const diferencaDias = recibo.dias_pagos - calculados;
@@ -80,5 +82,7 @@ export function comparacaoRecibo(tm, recibo, valorDiarioCent) {
     diasPagos: recibo.dias_pagos,
     diferencaDias,
     diferencaCent: pagoCent - calculados * valorDiarioCent,
+    esperadoCent: calculados * valorDiarioCent, // subsídio dos dias trabalhados (sem os da licença)
+    pagoCent,
   };
 }

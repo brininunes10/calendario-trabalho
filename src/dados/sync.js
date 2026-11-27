@@ -30,6 +30,22 @@ export function criarSync(local, remoto) {
   const pronto = contar();
 
   async function aplicar(op) {
+    await registarOp(op);
+    await contar();
+  }
+
+  // Várias alterações seguidas (ex.: "Aplicar até…"): cada uma na sua transação, pela ordem,
+  // e um só aviso no fim (os ecrãs redesenham uma vez). Valida todas antes de gravar a primeira.
+  async function aplicarVarias(ops) {
+    for (const op of ops) validar(op);
+    try {
+      for (const op of ops) await registarOp(op);
+    } finally {
+      await contar();
+    }
+  }
+
+  async function registarOp(op) {
     validar(op);
     await pronto;
     const quando = op.criada_no_aparelho ?? agoraIso();
@@ -58,7 +74,6 @@ export function criarSync(local, remoto) {
     if (op.tabela === 'anexos' && !ficheiro) throw new Error(`anexo ${linha.id} sem ficheiro`);
     // Linha, ficheiro e fila na mesma transação: ou fica tudo, ou nada.
     await local.registar(completa, ficheiro);
-    await contar();
   }
 
   async function enviarFila() {
@@ -127,6 +142,7 @@ export function criarSync(local, remoto) {
   return {
     pronto,
     aplicar,
+    aplicarVarias,
     // Uma de cada vez: um pedido enquanto outra corre espera pela mesma.
     sincronizar: () => (emCurso ??= correr().finally(() => { emCurso = null; })),
     pendentes: () => n,

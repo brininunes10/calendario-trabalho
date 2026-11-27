@@ -4,7 +4,7 @@ import { estado } from '../app.js';
 import { caminhoAnexo } from '../dados/local.js';
 import { nomeMes, paraCent } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
-import { esc } from './mes.js';
+import { esc } from './util.js';
 
 const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
 
@@ -34,7 +34,11 @@ export async function abrirRecibo(ano, mes) {
     <button type="submit" class="botao">Guardar</button>`;
 
   const alerta = form.querySelector('.alerta');
-  const folha = abrirFolha(form, { titulo: `Recibo de ${nomeMes(mes)} de ${ano}` });
+  const folha = abrirFolha(form, {
+    titulo: `Recibo de ${nomeMes(mes)} de ${ano}`,
+    // O resumo foi redesenhado entretanto: o foco volta ao botão do recibo.
+    devolverFoco: () => document.querySelector('.resumo .botao-recibo')?.focus({ preventScroll: true }),
+  });
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -54,14 +58,15 @@ export async function abrirRecibo(ano, mes) {
     }
     const ficheiro = form.anexo.files[0] ?? null;
     const botao = form.querySelector('[type="submit"]');
-    botao.setAttribute('aria-busy', 'true');
-    botao.disabled = true;
+    const ocupado = (sim) => { botao.toggleAttribute('aria-busy', sim); botao.disabled = sim; };
+    ocupado(true);
+    // Tudo o que pode falhar antes de gravar (a sessão, para o caminho do anexo) resolve-se primeiro.
+    let opAnexo = null;
     try {
-      await estado.sync.aplicar({ tabela: 'recibos', tipo: 'upsert', linha: { ano, mes, dias_pagos: dias, valor_cent: valor } });
       if (ficheiro) {
         const id = crypto.randomUUID();
         const nome = ficheiro.name || 'recibo';
-        await estado.sync.aplicar({
+        opAnexo = {
           tabela: 'anexos',
           tipo: 'insert',
           ficheiro,
@@ -69,16 +74,36 @@ export async function abrirRecibo(ano, mes) {
             id, nota_id: null, versao_id: null, recibo_ano: ano, recibo_mes: mes, licenca_id: null, pagamento_id: null,
             caminho: caminhoAnexo(await estado.idPessoa(), id, nome), nome, tipo_mime: ficheiro.type || 'application/octet-stream', tamanho: ficheiro.size,
           },
-        });
+        };
       }
-      folha.fechar();
-      estado.sincronizar();
+    } catch (erro) {
+      console.error(erro);
+      alerta.textContent = 'Não foi possível preparar o anexo. Nada foi guardado.';
+      ocupado(false);
+      return;
+    }
+    try {
+      await estado.sync.aplicar({ tabela: 'recibos', tipo: 'upsert', linha: { ano, mes, dias_pagos: dias, valor_cent: valor } });
     } catch (erro) {
       console.error(erro);
       alerta.textContent = 'Não foi possível guardar neste aparelho. Tente outra vez.';
-      botao.removeAttribute('aria-busy');
-      botao.disabled = false;
+      ocupado(false);
+      return;
     }
+    if (opAnexo) {
+      try {
+        await estado.sync.aplicar(opAnexo);
+      } catch (erro) {
+        console.error(erro);
+        alerta.textContent = 'Recibo guardado; o anexo não ficou guardado.';
+        form.anexo.value = '';
+        ocupado(false);
+        estado.sincronizar();
+        return;
+      }
+    }
+    folha.fechar();
+    estado.sincronizar();
   });
   return folha;
 }

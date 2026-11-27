@@ -210,3 +210,88 @@ test('setas mudam de mês; no computador também as teclas ← →', async ({ pa
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('heading', { level: 1, name: 'Outubro 2026' })).toBeVisible();
 });
+
+test('o foco volta ao dia ao fechar com Esc e ao botão do recibo depois de guardar', async ({ page }) => {
+  await abrir(page);
+  await dia(page, '24 de novembro').click();
+  const folha = folhaDoDia(page);
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await expect(dia(page, '24 de novembro')).toHaveAttribute('aria-label', '24 de novembro, Férias');
+  await page.keyboard.press('Escape');
+  await expect(dia(page, '24 de novembro')).toBeFocused();
+
+  await page.getByRole('button', { name: 'Registar recibo' }).click();
+  const recibo = page.getByRole('dialog', { name: 'Recibo de novembro' });
+  await recibo.getByLabel('Dias pagos').fill('20');
+  await recibo.getByRole('button', { name: 'Guardar' }).click();
+  await expect(recibo).toHaveCount(0);
+  await expect(numero(page, 'pagos no recibo')).toHaveText('20');
+  await expect(page.getByRole('button', { name: 'Alterar recibo' })).toBeFocused();
+});
+
+test('valor do recibo diferente dos dias pagos fica numa frase à parte', async ({ page }) => {
+  await abrir(page, '2026-03-31');
+  await page.getByRole('button', { name: 'Alterar recibo' }).click();
+  const folha = page.getByRole('dialog', { name: 'Recibo de março' });
+  await folha.getByLabel('Valor (opcional)').fill('130,00');
+  await folha.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.locator('.resumo .diferenca')).toHaveText(
+    'Pago a mais: 4 dias (24,00 €). Pode vir a ser descontado. O valor no recibo (130,00 €) tem 2,00 € a menos do que 22 dias × 6,00 €.',
+  );
+});
+
+test('"Aplicar até…" só grava os dias que mudam e não mexe antes do início', async ({ page }) => {
+  await abrir(page, '2026-03-31');
+  const marcacoes = () => page.evaluate(async () => Object.fromEntries((await (await import('/src/app.js')).estado.ctx()).marcacoes));
+  await dia(page, '16 de março').click();
+  const folha = folhaDoDia(page);
+  await folha.getByLabel('Até', { exact: true }).fill('2026-03-20');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('5 dias marcados como Trabalho.');
+  await expect(dia(page, '20 de março')).toHaveAttribute('aria-label', '20 de março, Trabalho, com nota');
+  const m = await marcacoes();
+  expect(m['2026-03-20']).toBe('trabalho');
+  for (const d of ['2026-03-16', '2026-03-17', '2026-03-18', '2026-03-19']) expect(m[d]).toBeUndefined();
+
+  // Antes da data de início (2/3) nada se marca.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Mês anterior' }).click();
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-02');
+  await dia(page, '26 de fevereiro').click();
+  await folha.getByRole('button', { name: 'Férias', exact: true }).click();
+  await folha.getByLabel('Até', { exact: true }).fill('2026-03-04');
+  await folha.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(folha.getByRole('status')).toHaveText('3 dias marcados como Férias.');
+  const m2 = await marcacoes();
+  expect(m2['2026-02-27']).toBeUndefined();
+  expect([m2['2026-03-02'], m2['2026-03-03'], m2['2026-03-04']]).toEqual(['ferias', 'ferias', 'ferias']);
+});
+
+test('se gravar falhar, o tipo volta atrás e fica um aviso', async ({ page }) => {
+  await abrir(page);
+  await dia(page, '24 de novembro').click();
+  const folha = folhaDoDia(page);
+  await expect(folha.getByRole('button', { name: 'Trabalho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    estado.sync.aplicar = () => Promise.reject(new Error('falha de teste'));
+  });
+  await folha.getByRole('button', { name: 'Falta', exact: true }).click();
+  await expect(folha.getByRole('alert')).toHaveText('Não foi possível guardar neste aparelho. Tente outra vez.');
+  await expect(folha.getByRole('button', { name: 'Trabalho', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(folha.getByRole('button', { name: 'Falta', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(dia(page, '24 de novembro')).toHaveAttribute('aria-label', '24 de novembro, Trabalho');
+});
+
+test('← → com foco num dia: o mesmo dia fica com o foco no mês novo', async ({ page }, info) => {
+  test.skip(ehIphone(info), 'teclado só no computador');
+  await abrir(page);
+  await dia(page, '30 de novembro').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-12');
+  await expect(dia(page, '30 de dezembro')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-10');
+  await expect(dia(page, '30 de outubro')).toBeFocused();
+});

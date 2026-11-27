@@ -5,61 +5,15 @@ import { estado, irPara } from '../app.js';
 import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisMes, totaisAno, comparacaoRecibo } from '../logica/totais.js';
-import { notasAtuais, TIPOS_NOTA } from '../logica/notas.js';
 import { euros, nomeMes, nomeDia, diaEMes } from '../logica/formato.js';
 import { abrirDia } from './dia.js';
 import { abrirRecibo } from './recibo.js';
-import { abrirNota } from './nota.js';
+import { esc, aparencia, lerNotas, cartaoNota } from './util.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+let focarDia = null; // número do dia a focar no próximo desenho da grelha (teclas ← →)
 const dias = (n) => (Math.abs(n) === 1 ? `${n} dia` : `${n} dias`);
-
-export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-
-// Aparência e nome de cada tipo efetivo. O feriado diz o nome do feriado.
-export function aparencia(e) {
-  if (e.tipo === 'trabalho' && e.naLicenca) return { classe: 'tl', nome: 'Trabalho na licença', rotulo: 'Trabalho na licença' };
-  switch (e.tipo) {
-    case 'trabalho': return { classe: 'trabalho', nome: 'Trabalho', rotulo: '' };
-    case 'ferias': return { classe: 'fer', nome: 'Férias', rotulo: 'Férias' };
-    case 'licenca': return { classe: 'lic', nome: 'Licença', rotulo: 'Licença' };
-    case 'feriado': return { classe: 'hol', nome: e.feriado ? `Feriado, ${e.feriado}` : 'Feriado', rotulo: e.feriado ?? 'Feriado' };
-    case 'falta': return { classe: 'fa', nome: 'Falta', rotulo: 'Falta' };
-    case 'fim_de_semana': return { classe: 'we', nome: 'Fim de semana', rotulo: '' };
-    default: return { classe: 'fora', nome: 'Antes do início', rotulo: '' };
-  }
-}
-
-// Notas atuais (não arquivadas) de um mês 'AAAA-MM' ou de um dia, com o número de anexos.
-export async function lerNotas({ mes, data }) {
-  const [notas, versoes, anexos] = await Promise.all(['notas', 'nota_versoes', 'anexos'].map((t) => estado.local.ler(t)));
-  const lista = notasAtuais(notas, versoes, { mes: mes ?? data.slice(0, 7) }).filter((n) => !data || n.data === data);
-  for (const n of lista) {
-    const ocultos = new Set(n.anexos_ocultos);
-    n.anexos = anexos.filter((a) => a.nota_id === n.id && !ocultos.has(a.id)).length;
-  }
-  return lista;
-}
-
-// Cartão de nota (lista do mês e folha do dia). Tocar abre a nota (Tarefa 8).
-export function cartaoNota(n) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'nota';
-  const [, m, d] = n.data.split('-').map(Number);
-  const horas = [n.hora_entrada && `Entrada ${n.hora_entrada.slice(0, 5)}`, n.hora_saida && `Saída ${n.hora_saida.slice(0, 5)}`].filter(Boolean);
-  const meta = [n.pessoa, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`)].filter(Boolean);
-  b.innerHTML = `<span class="nota-quando"><b>${d}</b>${nomeMes(m).slice(0, 3)}</span>
-    <span class="nota-corpo">
-      <span class="nota-tipo">${esc([TIPOS_NOTA[n.tipo] ?? n.tipo, ...horas].join(' · '))}</span>
-      <span class="nota-texto">${esc(n.texto)}</span>
-      ${meta.length ? `<span class="nota-meta">${esc(meta.join(' · '))}</span>` : ''}
-    </span>`;
-  b.setAttribute('aria-label', `${diaEMes(n.data)}, ${TIPOS_NOTA[n.tipo] ?? n.tipo}: ${n.texto}`);
-  b.addEventListener('click', () => abrirNota({ id: n.id, data: n.data }));
-  return b;
-}
 
 export function mostrarMes(el, { ano, mes }) {
   const chave = `${ano}-${String(mes).padStart(2, '0')}`;
@@ -146,26 +100,35 @@ function desenharGrelha(grelha, ano, mes, ctx, notas, hoje) {
       + (nota ? '<span class="ponto" aria-hidden="true"></span>' : '')
       + '</button>';
   }
-  // O dia com foco continua com foco depois de redesenhar.
-  const focado = grelha.contains(document.activeElement) ? document.activeElement.dataset.data : null;
+  // O dia com foco continua com foco depois de redesenhar; depois de ← → com foco num dia, o mesmo número.
+  let focado = grelha.contains(document.activeElement) ? document.activeElement.dataset.data : null;
+  if (focarDia) { focado = lista[Math.min(focarDia, lista.length) - 1]; focarDia = null; }
   grelha.innerHTML = html;
   if (focado) grelha.querySelector(`[data-data="${focado}"]`)?.focus({ preventScroll: true });
   grelha.dataset.pronta = estado.lido ? 'sim' : 'não';
 }
 
-// Frase da comparação com o recibo, sem juízo.
-export function fraseRecibo(c, tm, mes, valorDiario) {
+// Frase da comparação com o recibo, sem juízo. Cada número de dias leva o seu próprio valor
+// (dias × valor diário); se o valor escrito no recibo não bater com os dias pagos, isso vai numa frase à parte.
+export function fraseRecibo(c, mes, valorDiario) {
   const n = Math.abs(c.diferencaDias);
-  const dinheiro = euros(Math.abs(c.diferencaCent));
+  const dosDias = euros(n * valorDiario);
   if (c.estado === 'sem_recibo') {
     const fim = c.diferencaDias > 0 ? `mais ${n} do que trabalhou` : c.diferencaDias < 0 ? `menos ${n} do que trabalhou` : 'o mesmo que trabalhou';
     return `Recibo de ${nomeMes(mes)} por registar. Pelo calendário, a empresa deverá pagar `
-      + `<strong>${dias(c.diasEsperados)} (${euros(c.diasEsperados * valorDiario)})</strong>: ${fim}.`;
+      + `<strong>${dias(c.diasEsperados)} (${euros(c.esperadoCent)})</strong>: ${fim}.`;
   }
-  if (c.estado === 'pago_a_mais') return `Pago a mais: <strong>${dias(n)} (${dinheiro})</strong>. Pode vir a ser descontado.`;
-  if (c.estado === 'pago_a_menos') return `Pago a menos: <strong>${dias(n)} (${dinheiro})</strong>.`;
-  const valor = c.diferencaCent ? ` No valor há ${euros(Math.abs(c.diferencaCent))} ${c.diferencaCent > 0 ? 'a mais' : 'a menos'}.` : '';
-  return `O recibo bate certo com os ${dias(c.diasEsperados)} trabalhados.${valor}`;
+  let frase;
+  if (c.estado === 'pago_a_mais') frase = `Pago a mais: <strong>${dias(n)} (${dosDias})</strong>. Pode vir a ser descontado.`;
+  else if (c.estado === 'pago_a_menos') frase = `Pago a menos: <strong>${dias(n)} (${dosDias})</strong>.`;
+  else frase = `O recibo bate certo com os ${dias(c.diasEsperados)} trabalhados.`;
+  const dosPagos = c.diasPagos * valorDiario;
+  const desvio = c.pagoCent - dosPagos;
+  if (desvio) {
+    frase += ` O valor no recibo (${euros(c.pagoCent)}) tem ${euros(Math.abs(desvio))} ${desvio > 0 ? 'a mais' : 'a menos'}`
+      + ` do que ${dias(c.diasPagos)} × ${euros(valorDiario)}.`;
+  }
+  return frase;
 }
 
 function desenharResumo(caixa, ano, mes, ctx, hoje) {
@@ -175,16 +138,20 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
   const c = comparacaoRecibo(tm, recibo, valor);
   const naLicenca = tm.trabalhadosNaLicenca
     ? `<p class="na-licenca">${dias(tm.trabalhadosNaLicenca)} ${tm.trabalhadosNaLicenca === 1 ? 'trabalhado' : 'trabalhados'} durante a licença</p>` : '';
+  // O botão do recibo pode ter o foco (ao voltar da folha): continua com ele depois de redesenhar.
+  const tinhaFoco = caixa.contains(document.activeElement);
   caixa.innerHTML = `<div class="numeros">
       <div class="numero"><b>${tm.trabalhados}</b><span>trabalhados</span></div>
       <div class="numero"><b>${tm.uteisCalendario}</b><span>dias úteis</span></div>
       <div class="numero"><b>${recibo ? recibo.dias_pagos : '—'}</b><span>pagos no recibo</span></div>
     </div>
     <div class="subsidio"><span>Subsídio de alimentação</span><b>${euros(tm.subsidioCent)}</b></div>
-    <p class="diferenca">${fraseRecibo(c, tm, mes, valor)}</p>
+    <p class="diferenca">${fraseRecibo(c, mes, valor)}</p>
     ${naLicenca}
-    <button type="button" class="botao-sec">${recibo ? 'Alterar recibo' : 'Registar recibo'}</button>`;
-  caixa.querySelector('.botao-sec').addEventListener('click', () => abrirRecibo(ano, mes));
+    <button type="button" class="botao-sec botao-recibo">${recibo ? 'Alterar recibo' : 'Registar recibo'}</button>`;
+  const botao = caixa.querySelector('.botao-recibo');
+  botao.addEventListener('click', () => abrirRecibo(ano, mes));
+  if (tinhaFoco) botao.focus({ preventScroll: true });
 }
 
 function desenharNotas(caixa, notas) {
@@ -211,5 +178,10 @@ document.addEventListener('keydown', (e) => {
   const b = document.querySelector(`.mes [data-passo="${e.key === 'ArrowLeft' ? -1 : 1}"]`);
   if (!b) return;
   e.preventDefault();
+  // Com o foco num dia, o mesmo número (ou o último do mês) fica com o foco no mês novo.
+  const dia = document.activeElement?.closest?.('.grelha [data-data]');
+  // Duas teclas seguidas: a grelha nova ainda não foi desenhada (foco no body); o pedido anterior mantém-se.
+  if (dia) focarDia = Number(dia.dataset.data.slice(8));
+  else if (document.activeElement && document.activeElement !== document.body) focarDia = null;
   b.click();
 });

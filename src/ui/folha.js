@@ -10,7 +10,9 @@ let n = 0;
 const abertas = [];
 
 // aoFechar: chamado uma vez, quando a folha fecha (botão, Esc, fundo, arrastar ou fechar()).
-export function abrirFolha(conteudo, { titulo = '', aoFechar = null } = {}) {
+// devolverFoco: quando o elemento que abriu a folha já não existe (o ecrã foi redesenhado),
+// diz onde pôr o foco ao fechar.
+export function abrirFolha(conteudo, { titulo = '', aoFechar = null, devolverFoco = null } = {}) {
   const anterior = document.activeElement;
   const id = `folha-titulo-${++n}`;
 
@@ -56,6 +58,7 @@ export function abrirFolha(conteudo, { titulo = '', aoFechar = null } = {}) {
       setTimeout(tirar, 400); // se a transição não chegar a acontecer
     }
     if (anterior?.isConnected) anterior.focus({ preventScroll: true });
+    else if (devolverFoco) { try { devolverFoco(); } catch (erro) { console.error(erro); } }
     try { aoFechar?.(); } catch (erro) { console.error(erro); }
   }
 

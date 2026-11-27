@@ -139,7 +139,7 @@
 .tipo[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
 /* Marca de escolhido no canto (forma, além da cor); o texto alternativo vazio deixa o nome do botão igual. */
 .tipo { position: relative; white-space: nowrap; }
-.tipo[aria-pressed="true"]::before { content: "✓" / ""; position: absolute; top: 3px; left: 8px; font-size: 12px; color: var(--accent); }
+.tipo[aria-pressed="true"]::before { content: "✓" / ""; position: absolute; top: 2px; left: 6px; font-size: 11px; color: var(--accent); }
 
 .repor-linha { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .repor-ajuda { font-size: 13px; color: var(--ink-2); }
@@ -207,3 +207,6 @@
 @media (hover: hover) and (pointer: fine) {
   .resumo .botao-sec:hover { box-shadow: none; text-decoration: underline; }
 }
+
+.dia-aviso { color: var(--erro); background: var(--card-2); border-radius: 12px; padding: 8px 12px; font-size: 14px; margin-bottom: 12px; }
+.dia-aviso:empty { display: none; }

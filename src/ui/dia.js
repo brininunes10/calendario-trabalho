@@ -2,11 +2,11 @@
 // Um toque num tipo grava logo; "Aplicar até…" estende o tipo aos dias úteis seguintes; "Repor" apaga a marcação.
 
 import { estado } from '../app.js';
-import { tipoEfetivo } from '../logica/dias.js';
+import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { diaDaSemana, intervalo, somarDias } from '../logica/datas.js';
 import { nomeDiaLongo, diaEMes } from '../logica/formato.js';
 import { abrirFolha } from './folha.js';
-import { aparencia, cartaoNota, lerNotas } from './mes.js';
+import { aparencia, cartaoNota, lerNotas } from './util.js';
 import { abrirNota } from './nota.js';
 
 const TIPOS = [
@@ -18,13 +18,27 @@ const TIPOS = [
 ];
 const NOME = Object.fromEntries(TIPOS.map(([t, n]) => [t, n]));
 const MAX_DIAS = 366;
+const ERRO_GRAVAR = 'Não foi possível guardar neste aparelho. Tente outra vez.';
 const dataValida = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+// Dias úteis (seg–sex, sem feriado calculado, desde a data de início do ano) entre inicio e fim.
+// Devolve os que ficam com o tipo e, desses, os que é preciso gravar (os outros já o têm).
+export function diasParaAplicar(inicio, fim, tipo, ctx) {
+  const uteis = intervalo(inicio, fim).filter((d) => {
+    if (diaDaSemana(d) >= 5) return false;
+    if (d < configAno(Number(d.slice(0, 4)), ctx).inicio) return false;
+    return !tipoEfetivo(d, ctx).feriado;
+  });
+  const gravar = uteis.filter((d) => tipoEfetivo(d, ctx).tipo !== tipo);
+  return { uteis, gravar };
+}
 
 export function abrirDia(data) {
   const corpo = document.createElement('div');
   corpo.className = 'dia-detalhe';
   corpo.innerHTML = `<p class="dia-estado"></p>
+    <p class="dia-aviso" role="alert"></p>
     <div class="tipos" role="group" aria-label="Tipo do dia">
       ${TIPOS.map(([t, nome, classe]) => `<button type="button" class="tipo ${classe}" data-tipo="${t}" aria-pressed="false">${nome}</button>`).join('')}
     </div>
@@ -45,17 +59,30 @@ export function abrirDia(data) {
     </section>`;
 
   const estadoTxt = corpo.querySelector('.dia-estado');
+  const aviso = corpo.querySelector('.dia-aviso');
   const repor = corpo.querySelector('.repor');
   const reporLinha = corpo.querySelector('.repor-linha');
   const ajuda = corpo.querySelector('.aplicar .ajuda');
   const aplicarEstado = corpo.querySelector('.aplicar-estado');
   const ate = corpo.querySelector('input[name="ate"]');
-  let atual = null; // tipo efetivo do dia, do último desenho
+  const escolhido = () => corpo.querySelector('.tipo[aria-pressed="true"]')?.dataset.tipo ?? null;
+  let marcado = false;
+
+  // Redesenho agrupado (várias mudanças seguidas = um desenho) e sem desenhos atrasados por cima de novos.
+  let vez = 0;
+  let agendado = false;
+  function agendar() {
+    if (agendado) return;
+    agendado = true;
+    queueMicrotask(() => { agendado = false; desenhar(); });
+  }
 
   async function desenhar() {
+    const minha = ++vez;
     const [ctx, notas] = await Promise.all([estado.ctx(), lerNotas({ data })]);
+    if (minha !== vez) return;
     const e = tipoEfetivo(data, ctx);
-    atual = e;
+    marcado = e.marcado;
     const semMarca = tipoEfetivo(data, { ...ctx, marcacoes: new Map([...ctx.marcacoes].filter(([d]) => d !== data)) });
     const a = aparencia(e);
     estadoTxt.textContent = e.marcado ? `${a.nome}, marcado à mão.` : `${a.nome}.`;
@@ -71,9 +98,20 @@ export function abrirDia(data) {
     if (!notas.length) lista.innerHTML = '<p class="vazio-texto">Sem notas neste dia.</p>';
   }
 
+  // Grava; se falhar, volta a mostrar o que está guardado e avisa. Devolve true se gravou.
   async function gravar(ops) {
-    for (const op of ops) await estado.sync.aplicar(op);
+    aviso.textContent = '';
+    try {
+      if (ops.length === 1) await estado.sync.aplicar(ops[0]);
+      else if (ops.length) await estado.sync.aplicarVarias(ops);
+    } catch (erro) {
+      console.error(erro);
+      aviso.textContent = ERRO_GRAVAR;
+      agendar();
+      return false;
+    }
     estado.sincronizar();
+    return true;
   }
 
   corpo.querySelector('.tipos').addEventListener('click', async (ev) => {
@@ -84,8 +122,8 @@ export function abrirDia(data) {
   });
 
   repor.addEventListener('click', async () => {
-    if (!atual?.marcado) return;
-    await gravar([{ tabela: 'dias', tipo: 'delete', linha: { data } }]);
+    if (!marcado) return;
+    if (!(await gravar([{ tabela: 'dias', tipo: 'delete', linha: { data } }]))) return;
     // O foco estava no botão que desaparece: passa para o tipo que ficou.
     await desenhar();
     corpo.querySelector('.tipo[aria-pressed="true"]')?.focus();
@@ -94,32 +132,29 @@ export function abrirDia(data) {
   corpo.querySelector('.aplicar-linha').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const fim = ate.value;
-    const tipo = atual?.tipo;
+    const tipo = escolhido();
     aplicarEstado.classList.remove('erro');
     const erro = (t) => { aplicarEstado.textContent = t; aplicarEstado.classList.add('erro'); };
     if (!NOME[tipo]) return erro('Escolha primeiro um tipo para este dia.');
     if (!dataValida(fim)) return erro('Escolha a data final.');
     if (fim <= data) return erro(`Escolha uma data depois de ${diaEMes(data)}.`);
     if (fim > somarDias(data, MAX_DIAS)) return erro('Escolha uma data até um ano depois deste dia.');
-    const ctx = await estado.ctx();
-    const uteis = intervalo(data, fim).filter((d) => diaDaSemana(d) < 5 && !tipoEfetivo(d, ctx).feriado);
-    await gravar(uteis.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo } })));
+    const { uteis, gravar: mudar } = diasParaAplicar(data, fim, tipo, await estado.ctx());
+    if (!(await gravar(mudar.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo } }))))) {
+      return erro(ERRO_GRAVAR);
+    }
     aplicarEstado.textContent = `${uteis.length === 1 ? '1 dia marcado' : `${uteis.length} dias marcados`} como ${NOME[tipo]}.`;
   });
 
   corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota({ data }));
 
-  const parar = estado.sync.aoMudar(() => desenhar());
-  const titulo = `${nomeDiaLongo(diaDaSemana(data))}, ${diaEMes(data)}`;
+  const parar = estado.sync.aoMudar(agendar);
+  const celula = () => document.querySelector(`.grelha [data-data="${data}"]`);
   const folha = abrirFolha(corpo, {
-    titulo,
-    aoFechar: () => {
-      parar();
-      // A grelha pode ter sido redesenhada: o foco volta ao dia.
-      if (!document.activeElement || document.activeElement === document.body) {
-        document.querySelector(`.grelha [data-data="${data}"]`)?.focus({ preventScroll: true });
-      }
-    },
+    titulo: `${nomeDiaLongo(diaDaSemana(data))}, ${diaEMes(data)}`,
+    aoFechar: parar,
+    // A grelha foi redesenhada enquanto a folha estava aberta: o foco volta ao mesmo dia.
+    devolverFoco: () => celula()?.focus({ preventScroll: true }),
   });
   desenhar();
   return folha;

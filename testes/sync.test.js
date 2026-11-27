@@ -60,6 +60,21 @@ test('aplicar grava logo e fica pendente', async () => {
   expect(outra.pendentes()).toBe(1);
 });
 
+test('aplicarVarias grava todas pela ordem e avisa uma vez', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.pronto;
+  let avisos = 0;
+  sync.aoMudar(() => avisos++);
+  await sync.aplicarVarias([dia('2026-11-02', 'ferias', '2026-11-01T10:00:00.000Z'), dia('2026-11-03', 'ferias', '2026-11-01T10:00:01.000Z')]);
+  expect((await local.ler('dias')).map((d) => d.data)).toEqual(['2026-11-02', '2026-11-03']);
+  expect(sync.pendentes()).toBe(2);
+  expect(avisos).toBe(1);
+  // Uma op inválida recusa o conjunto antes de gravar.
+  await expect(sync.aplicarVarias([dia('2026-11-04', 'ferias'), { tabela: 'notas', tipo: 'upsert', linha: {} }])).rejects.toThrow();
+  expect(await local.ler('dias')).toHaveLength(2);
+});
+
 test('sincronizar envia por ordem e esvazia', async () => {
   const local = await nova();
   const remoto = remotoFalso();
