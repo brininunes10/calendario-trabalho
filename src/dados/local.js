@@ -56,6 +56,9 @@ export async function abrir(nome = 'ponto') {
     db.createObjectStore('ficheiros');
   };
   const db = await pedido(r);
+  // Outro separador quer apagar a base (terminar sessão, outra conta): fecha-se esta ligação para
+  // não o bloquear e recarrega-se, para este separador não ficar a mostrar dados que já não existem.
+  db.onversionchange = () => { db.close(); globalThis.location?.reload?.(); };
   // Pede ao browser para não apagar estes dados quando falta espaço (o Safari apaga sem isto).
   globalThis.navigator?.storage?.persist?.().catch(() => {});
 
@@ -87,6 +90,23 @@ export async function abrir(nome = 'ponto') {
       if (ficheiro) t.objectStore('ficheiros').put(ficheiro, op.linha.id);
       t.objectStore('fila').add(op);
     }),
+    // Lê a fila e as linhas da tabela e grava o que decidir() devolver, tudo numa só transação
+    // (readwrite sobre a tabela e a fila): nenhuma alteração do aparelho entra a meio.
+    // decidir(fila, linhas) → { gravar: [...], apagar: [...] }, síncrono.
+    trocar: (tabela, decidir) => emTransacao([tabelaValida(tabela), 'fila'], 'readwrite', (t) => {
+      const loja = t.objectStore(tabela);
+      const rFila = t.objectStore('fila').getAll();
+      const rLinhas = loja.getAll();
+      let lidos = 0;
+      const depois = () => {
+        if (++lidos < 2) return;
+        const { gravar = [], apagar = [] } = decidir(rFila.result, rLinhas.result);
+        for (const l of gravar) loja.put(l);
+        for (const l of apagar) loja.delete(chaveIdb(tabela, l));
+      };
+      rFila.onsuccess = depois;
+      rLinhas.onsuccess = depois;
+    }),
     fila: async () => (await emTransacao('fila', 'readonly', (t) => t.objectStore('fila').getAll()))
       .map(({ seq, ...op }) => op),
     tirarDaFila: (id_local) => emTransacao('fila', 'readwrite', (t) => {
@@ -97,4 +117,18 @@ export async function abrir(nome = 'ponto') {
     lerFicheiro: (id) => emTransacao('ficheiros', 'readonly', (t) => t.objectStore('ficheiros').get(id)),
     fechar: () => db.close(),
   };
+}
+
+// Apaga a cópia local inteira (terminar sessão, mudar de ligação). As chaves locais não têm
+// user_id: os dados de uma conta não podem ficar para a próxima. Fecha antes a ligação aberta.
+// Outro separador com uma versão antiga aberta (sem onversionchange) bloqueia: falha com
+// { bloqueada: true } em vez de ficar à espera.
+export function apagarBase(nome, aberta = null) {
+  try { aberta?.fechar(); } catch { /* já fechada */ }
+  return new Promise((ok, ko) => {
+    const r = indexedDB.deleteDatabase(nome);
+    r.onsuccess = () => ok();
+    r.onerror = () => ko(r.error);
+    r.onblocked = () => ko(Object.assign(new Error('base bloqueada por outro separador'), { bloqueada: true }));
+  });
 }

@@ -11,8 +11,21 @@ const novoId = () => globalThis.crypto.randomUUID();
 // Hora como hora (o servidor devolve '+00:00', o aparelho 'Z' com milésimos).
 export const maisRecente = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
 
+// Todas as colunas numéricas do servidor são int: um número decimal ou acima de 2 147 483 647
+// seria recusado (22003) e a alteração ficava presa na fila. Recusa-se já, antes de gravar.
+const INT_MIN = -(2 ** 31);
+const INT_MAX = 2 ** 31 - 1;
+function numerosValidos(linha) {
+  for (const [campo, v] of Object.entries(linha ?? {})) {
+    if (typeof v === 'number' && !(Number.isInteger(v) && v >= INT_MIN && v <= INT_MAX)) {
+      throw new Error(`${campo}: valor fora do intervalo (${v})`);
+    }
+  }
+}
+
 function validar(op) {
   if (!TABELAS.includes(op.tabela)) throw new Error(`tabela desconhecida: ${op.tabela}`);
+  numerosValidos(op.linha);
   if (SO_INSERCAO.includes(op.tabela) && op.tipo !== 'insert') {
     throw new Error(`${op.tabela}: só se acrescentam linhas, nunca se alteram nem apagam`);
   }
@@ -30,6 +43,22 @@ export function criarSync(local, remoto) {
   const pronto = contar();
 
   async function aplicar(op) {
+    await registarOp(op);
+    await contar();
+  }
+
+  // Várias alterações seguidas (ex.: "Aplicar até…"): cada uma na sua transação, pela ordem,
+  // e um só aviso no fim (os ecrãs redesenham uma vez). Valida todas antes de gravar a primeira.
+  async function aplicarVarias(ops) {
+    for (const op of ops) validar(op);
+    try {
+      for (const op of ops) await registarOp(op);
+    } finally {
+      await contar();
+    }
+  }
+
+  async function registarOp(op) {
     validar(op);
     await pronto;
     const quando = op.criada_no_aparelho ?? agoraIso();
@@ -58,7 +87,6 @@ export function criarSync(local, remoto) {
     if (op.tabela === 'anexos' && !ficheiro) throw new Error(`anexo ${linha.id} sem ficheiro`);
     // Linha, ficheiro e fila na mesma transação: ou fica tudo, ou nada.
     await local.registar(completa, ficheiro);
-    await contar();
   }
 
   async function enviarFila() {
@@ -79,35 +107,52 @@ export function criarSync(local, remoto) {
         await contar();
       } catch (erro) {
         // Pára no primeiro erro: o resto espera, pela mesma ordem (pai antes dos filhos).
-        return { enviadas, falhadas: fila.length - enviadas, erro };
+        return { enviadas, falhadas: fila.length - enviadas, erro, op };
       }
     }
     return { enviadas, falhadas: 0 };
   }
 
+  // Tira da fila uma alteração que o servidor recusa (escolha da pessoa). A linha sai também da
+  // cópia local, para a próxima leitura trazer a do servidor; fica se outra alteração na fila é
+  // da mesma linha. Primeiro sai a linha e só depois a op: se falhar a meio, a op continua na fila.
+  async function descartar(idLocal) {
+    await pronto;
+    const fila = await local.fila();
+    const op = fila.find((o) => o.id_local === idLocal);
+    if (!op) return;
+    const k = chaveDe(op.tabela, op.linha);
+    const outra = fila.some((o) => o !== op && o.tabela === op.tabela && chaveDe(o.tabela, o.linha) === k);
+    if (!outra) await local.apagar(op.tabela, [op.linha]);
+    await local.tirarDaFila(idLocal);
+    await contar();
+  }
+
+  // Junta o que veio do servidor, tabela a tabela. A decisão (o que está na fila fica como está;
+  // nas editáveis ganha o mais recente e sai o que o servidor não tem) corre dentro da mesma
+  // transação que grava (local.trocar): uma alteração feita a meio entra antes ou depois, nunca no meio.
   async function juntar({ tabelas }) {
-    // Linhas com alterações ainda na fila ficam como estão no aparelho.
-    const pendentes = new Set((await local.fila()).map((op) => `${op.tabela}:${chaveDe(op.tabela, op.linha)}`));
     for (const [tabela, linhas] of Object.entries(tabelas ?? {})) {
       if (!TABELAS.includes(tabela)) continue;
-      const atuais = new Map((await local.ler(tabela, { comApagadas: true })).map((l) => [chaveDe(tabela, l), l]));
-      const gravar = [];
-      const vistas = new Set();
-      for (const l of linhas) {
-        const k = chaveDe(tabela, l);
-        vistas.add(k);
-        if (pendentes.has(`${tabela}:${k}`)) continue;
-        const aqui = atuais.get(k);
-        if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
-        gravar.push(l);
-      }
-      if (gravar.length) await local.gravar(tabela, gravar);
-      // O que o servidor não tem e não está na fila não existe: sai do aparelho.
-      // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
-      if (EDITAVEIS.includes(tabela)) {
-        const apagar = [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(`${tabela}:${k}`)).map(([, l]) => l);
-        if (apagar.length) await local.apagar(tabela, apagar);
-      }
+      await local.trocar(tabela, (fila, locais) => {
+        const pendentes = new Set(fila.filter((op) => op.tabela === tabela).map((op) => chaveDe(tabela, op.linha)));
+        const atuais = new Map(locais.map((l) => [chaveDe(tabela, l), l]));
+        const gravar = [];
+        const vistas = new Set();
+        for (const l of linhas) {
+          const k = chaveDe(tabela, l);
+          vistas.add(k);
+          if (pendentes.has(k)) continue;
+          const aqui = atuais.get(k);
+          if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
+          gravar.push(l);
+        }
+        // O que o servidor não tem e não está na fila não existe: sai do aparelho.
+        // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
+        const apagar = EDITAVEIS.includes(tabela)
+          ? [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(k)).map(([, l]) => l) : [];
+        return { gravar, apagar };
+      });
     }
   }
 
@@ -127,6 +172,8 @@ export function criarSync(local, remoto) {
   return {
     pronto,
     aplicar,
+    aplicarVarias,
+    descartar,
     // Uma de cada vez: um pedido enquanto outra corre espera pela mesma.
     sincronizar: () => (emCurso ??= correr().finally(() => { emCurso = null; })),
     pendentes: () => n,

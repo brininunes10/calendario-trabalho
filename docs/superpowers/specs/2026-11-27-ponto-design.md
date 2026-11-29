@@ -138,7 +138,7 @@ Todas as tabelas têm `user_id` e regras de acesso (RLS) "só o próprio".
 
 - Primeiro arranque: ecrã "Ligar ao Supabase" pede o endereço do projeto e a chave pública; ficam no aparelho (localStorage).
   Alternativa: uma ligação de configuração com os dois valores no fragmento `#` (nunca vai para o servidor nem para o repositório).
-- Entrada por **código de 6 dígitos** enviado por email (não por ligação, porque no iPhone a app instalada não partilha a sessão com o Safari).
+- Entrada com **email e palavra-passe** (`signInWithPassword`), sem registo na app: a conta cria-se no painel do Supabase. O Supabase deixou de permitir editar os modelos de email sem SMTP próprio, por isso o código de 6 dígitos não pode ser enviado.
 - Depois de criar a conta, desligar os registos novos no painel do Supabase (passo do guia de instalação).
 - `.gitignore` exclui `*.xlsx`, `*.pdf`, qualquer ficheiro de dados e a pasta de testes privados.
 - Pedido automático a cada 3 dias (GitHub Actions, com endereço e chave nos segredos do repositório) para o projeto não entrar em pausa.

@@ -11,3 +11,26 @@ export function dataLonga(data) {
   const [a, m, d] = data.split('-').map(Number);
   return `${d} de ${nomeMes(m)} de ${a}`;
 }
+
+const DIAS_LONGOS = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo'];
+export const nomeDiaLongo = (i) => DIAS_LONGOS[i];
+
+// '2026-11-05' → '5 de novembro'
+export function diaEMes(data) {
+  const [, m, d] = data.split('-').map(Number);
+  return `${d} de ${nomeMes(m)}`;
+}
+
+// Limites dos valores escritos à mão (bem abaixo do int do servidor, 2 147 483 647 cêntimos).
+export const MAX_VALOR_DIARIO_CENT = 100000; // 1000,00 €
+export const MAX_VALOR_CENT = 100000000; // 1 000 000,00 €
+
+// Texto escrito à mão ('132', '132,5', '1 234,00 €', '132.50') → cêntimos; null se vazio; NaN se inválido.
+export function paraCent(texto) {
+  let s = String(texto ?? '').replace(/[\s €]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  const [inteiros, dec = ''] = s.split('.');
+  return Number(inteiros) * 100 + Number(dec.padEnd(2, '0'));
+}

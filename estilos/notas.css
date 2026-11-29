@@ -1,0 +1,159 @@
+/* Notas: ecrã com filtros, editor, histórico e anexos. */
+
+/* ---------- Campos (selects, áreas de texto, caixas) ---------- */
+
+.campo select, .campo textarea, .campo input[type="search"] {
+  font-size: 16px; /* nunca menos: o iOS amplia a página */
+  width: 100%; max-width: 100%; min-width: 0;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--card);
+  outline: none;
+}
+.campo select {
+  min-height: 48px; padding: 0 36px 0 12px; text-overflow: ellipsis;
+  -webkit-appearance: none; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23556071' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center;
+}
+.campo input[type="search"] { min-height: 48px; padding: 0 14px; }
+.campo textarea { min-height: 120px; padding: 12px 14px; line-height: 1.45; resize: vertical; overflow-wrap: anywhere; }
+.campo select:focus, .campo textarea:focus, .campo input[type="search"]:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.campo input[type="time"], .campo input[type="date"] { -webkit-appearance: none; appearance: none; text-align: left; }
+.campo input { min-width: 0; }
+
+.caixa { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; cursor: pointer; }
+.caixa input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+
+/* ---------- Ecrã Notas ---------- */
+
+.notas-ecra {
+  display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "topo" "filtros" "resultados" "exportar";
+}
+.notas-ecra > .topo { grid-area: topo; }
+.notas-ecra .topo .botao-sec { margin-top: 0; flex: none; }
+.notas-lado { display: contents; }
+.notas-ecra .filtros { grid-area: filtros; }
+.notas-ecra .exportar { grid-area: exportar; margin-top: 22px; }
+.notas-resultados { grid-area: resultados; min-width: 0; }
+
+.filtros, .exportar { border-radius: var(--r-painel); padding: 16px 16px 6px; box-shadow: var(--sombra); min-width: 0; }
+.filtros .campo { margin-bottom: 12px; }
+/* Um campo por linha: "novembro de 2026" e "Todos os tipos" não cabem lado a lado sem cortar. */
+.filtros-linha { display: grid; grid-template-columns: minmax(0, 1fr); }
+.filtros .caixa { margin-bottom: 6px; }
+
+.contagem { font-size: 13px; color: var(--ink-2); margin: 18px 2px 10px; }
+.notas-resultados .lista { display: grid; gap: 8px; }
+.nota.arquivada { background: var(--card-2); }
+.nota-registo { font-size: 12px; }
+
+.exportar h2 { font-size: 17px; font-weight: 650; margin-bottom: 2px; }
+.exportar .ajuda { font-size: 13px; color: var(--ink-2); }
+.exportar-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.exportar-botoes .botao-sec { flex: 1 1 140px; }
+.exportar-opcoes { border: 0; padding: 0; margin: 12px 0 4px; min-width: 0; }
+.exportar-opcoes legend { font-size: 13px; font-weight: 600; color: var(--ink-2); padding: 0; }
+
+@media (min-width: 900px) {
+  .notas-ecra {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    grid-template-areas: "topo lado" "resultados lado";
+    grid-template-rows: auto 1fr;
+    column-gap: 24px; align-items: start;
+  }
+  .notas-lado { display: flex; flex-direction: column; gap: 14px; grid-area: lado; }
+  .notas-ecra .exportar { margin-top: 0; }
+  .contagem { margin-top: 4px; }
+}
+
+/* ---------- Editor ---------- */
+
+.nota-form { display: grid; min-width: 0; }
+.nota-form .campo { min-width: 0; }
+.nota-info { font-size: 13px; color: var(--ink-2); margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
+.nota-info .ligacao { font-size: 13px; min-height: 44px; }
+.nota-arquivada { font-size: 14px; background: var(--card-2); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+
+/* Aviso: sempre no DOM para os leitores de ecrã; quando vazio fica escondido só visualmente. */
+.alerta-nota { color: var(--erro); background: var(--card-2); border-radius: 12px; padding: 10px 12px; font-size: 15px; margin-bottom: 14px; overflow-wrap: anywhere; }
+.alerta-nota:empty, .dia-aviso:empty {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+.tipos-nota { border: 0; padding: 0; }
+.tipos-nota legend { font-size: 15px; font-weight: 600; padding: 0; margin-bottom: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { position: relative; }
+.chip input { position: absolute; z-index: 1; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.chip span {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 999px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 15px; font-weight: 600;
+  transition: transform var(--t-toque) var(--ease-out);
+}
+.chip input:checked + span { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+.chip input:checked + span::before { content: "✓" / ""; margin-right: 6px; }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chip:active span { transform: scale(.96); }
+
+.horas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+
+.anexos-nota h3 { font-size: 15px; font-weight: 600; }
+.anexos-atuais, .anexos-novos, .anexos-escondidos ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+.anexos-atuais:empty, .anexos-novos:empty { display: none; }
+.anexos-nota li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center;
+  background: var(--card); border-radius: 12px; padding: 4px 6px 4px 12px;
+}
+.anexos-nota li.pendente { background: var(--card-2); }
+.anexo-nome { grid-column: 1; padding: 6px 0 0; text-align: left; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+button.anexo-nome { color: var(--accent); min-height: 44px; padding-top: 0; }
+.anexo-meta { grid-column: 1; font-size: 13px; color: var(--ink-2); padding-bottom: 6px; }
+.anexos-nota li .ligacao { grid-column: 2; grid-row: 1 / span 2; padding: 0 8px; }
+.anexos-escondidos summary { font-size: 14px; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.anexos-escondidos ul { margin-bottom: 6px; }
+
+.juntar { position: relative; width: 100%; margin-top: 4px; cursor: pointer; }
+.juntar input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; font-size: 16px; }
+.juntar:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.anexos-nota .ajuda { font-size: 13px; color: var(--ink-2); }
+
+.nota-acoes { display: grid; gap: 8px; margin-top: 4px; }
+.nota-acoes .botao-sec { margin-top: 0; width: 100%; }
+.nota-acoes [aria-busy="true"] { opacity: .7; cursor: progress; }
+
+/* ---------- Histórico ---------- */
+
+.ajuda-historico { font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+.historico { list-style: none; padding: 0; display: grid; gap: 10px; }
+.versao { background: var(--card); border-radius: var(--r-cartao); padding: 12px 14px; min-width: 0; }
+.versao h3 { font-size: 15px; font-weight: 650; }
+.versao-quando { font-size: 13px; color: var(--ink-2); margin-bottom: 6px; }
+.mudancas { margin: 0 0 8px; padding-left: 18px; font-size: 14px; color: var(--accent); overflow-wrap: anywhere; }
+.versao-campos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; font-size: 14px; }
+.versao-campos dt { color: var(--ink-2); }
+.versao-campos dd { margin: 0; overflow-wrap: anywhere; }
+.versao-texto { font-size: 15px; margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- Ver anexo ---------- */
+
+.anexo-ver img { display: block; max-width: 100%; height: auto; max-height: 60dvh; margin: 0 auto 12px; border-radius: 12px; background: var(--card); }
+.anexo-info { font-size: 13px; color: var(--ink-2); margin-bottom: 12px; }
+.anexo-ver .botao { text-decoration: none; }
+.aviso-anexo { font-size: 15px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .chip:hover span { box-shadow: inset 0 0 0 1px var(--accent); }
+  .chip input:checked + span:hover { box-shadow: none; filter: brightness(1.06); }
+  button.anexo-nome:hover { text-decoration: underline; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip:active span { transform: none; }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .filtros, .exportar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

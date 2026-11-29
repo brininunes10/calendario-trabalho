@@ -6,7 +6,7 @@
 import { EDITAVEIS, SO_INSERCAO, CHAVES, chaveDe, caminhoAnexo } from './local.js';
 import { maisRecente } from './sync.js';
 
-const QUEM = '00000000-0000-4000-8000-000000000000';
+export const QUEM = '00000000-0000-4000-8000-000000000000';
 const LICENCA = '11111111-1111-4111-8111-111111111111';
 const T0 = '2026-02-01T09:00:00.000Z';
 
@@ -37,6 +37,9 @@ function dadosIniciais() {
       nota('33333333-0000-4000-8000-000000000001', '2026-03-20T17:05:00.000Z'),
       nota('33333333-0000-4000-8000-000000000002', '2026-05-07T08:40:00.000Z'),
       nota('33333333-0000-4000-8000-000000000003', '2026-06-02T15:10:00.000Z'),
+      nota('33333333-0000-4000-8000-000000000004', '2026-11-05T16:00:00.000Z'),
+      nota('33333333-0000-4000-8000-000000000005', '2026-11-18T09:15:00.000Z'),
+      nota('33333333-0000-4000-8000-000000000006', '2026-11-26T17:20:00.000Z'),
     ],
     nota_versoes: [
       versao('44444444-0000-4000-8000-000000000001', '33333333-0000-4000-8000-000000000001', 1, '2026-03-20T17:05:00.000Z',
@@ -47,6 +50,12 @@ function dadosIniciais() {
         { data: '2026-06-02', tipo: 'consulta', hora_saida: '15:00', texto: 'Consulta marcada.' }),
       versao('44444444-0000-4000-8000-000000000004', '33333333-0000-4000-8000-000000000003', 2, '2026-06-02T18:30:00.000Z',
         { data: '2026-06-02', tipo: 'consulta', hora_saida: '15:30', texto: 'Consulta marcada. Junto a declaração de presença.' }),
+      versao('44444444-0000-4000-8000-000000000005', '33333333-0000-4000-8000-000000000004', 1, '2026-11-05T16:00:00.000Z',
+        { data: '2026-11-05', tipo: 'consulta', hora_saida: '15:30', texto: 'Saída às 15:30 para uma consulta.' }),
+      versao('44444444-0000-4000-8000-000000000006', '33333333-0000-4000-8000-000000000005', 1, '2026-11-18T09:15:00.000Z',
+        { data: '2026-11-18', tipo: 'indicacao_chefia', pessoa: 'Chefia de exemplo', texto: 'Na próxima semana a entrada é às 8:00 (exemplo).' }),
+      versao('44444444-0000-4000-8000-000000000007', '33333333-0000-4000-8000-000000000006', 1, '2026-11-26T17:20:00.000Z',
+        { data: '2026-11-26', tipo: 'saida_antecipada', pessoa: 'Chefia de exemplo', hora_saida: '17:00', texto: 'Saída mais cedo, a compensar na segunda.' }),
     ],
     anexos: [{
       id: '55555555-0000-4000-8000-000000000001', user_id: QUEM, nota_id: '33333333-0000-4000-8000-000000000003',
@@ -59,6 +68,11 @@ function dadosIniciais() {
 
 const copia = (x) => structuredClone(x);
 
+// Sem rede o "servidor" de exemplo também não responde (como o fetch: TypeError).
+function comRede() {
+  if (globalThis.navigator?.onLine === false) throw new TypeError('Failed to fetch');
+}
+
 export function criarDemo({ vazio = false } = {}) {
   const inicial = vazio ? {} : dadosIniciais();
   const comColunas = (t, l) => (EDITAVEIS.includes(t) ? { apagado: false, ...l } : l);
@@ -67,10 +81,12 @@ export function criarDemo({ vazio = false } = {}) {
 
   return {
     async puxar() {
+      comRede();
       return { tabelas: Object.fromEntries(Object.entries(tabelas).map(([t, linhas]) => [t, copia([...linhas.values()])])) };
     },
 
     async enviar(op) {
+      comRede();
       const { tabela, tipo } = op;
       const linhas = tabelas[tabela];
       if (!linhas) throw new Error(`tabela desconhecida: ${tabela}`);
@@ -96,10 +112,12 @@ export function criarDemo({ vazio = false } = {}) {
     },
 
     async enviarFicheiro(caminho, blob) {
+      comRede();
       if (!ficheiros.has(caminho)) ficheiros.set(caminho, blob);
     },
 
     async urlTemporario(caminho) {
+      comRede();
       const f = ficheiros.get(caminho);
       if (f == null) throw new Error('ficheiro inexistente');
       if (typeof f === 'string') return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(f)}`;
