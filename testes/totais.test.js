@@ -21,3 +21,9 @@ test('nomes e data longa', () => {
   expect(nomeDia(6)).toBe('Dom');
   expect(dataLonga('2026-11-27')).toBe('27 de novembro de 2026');
 });
+test('esperadoCent e pagoCent', () => {
+  const tm = totaisMes(2026, 3, ctx, '2026-11-27');
+  expect(comparacaoRecibo(tm, null, 600)).toMatchObject({ esperadoCent: 22 * 600, pagoCent: null });
+  expect(comparacaoRecibo(tm, { dias_pagos: 22, valor_cent: 13000 }, 600)).toMatchObject({ esperadoCent: 18 * 600, pagoCent: 13000, diferencaDias: 4 });
+  expect(comparacaoRecibo(tm, { dias_pagos: 18, valor_cent: null }, 600)).toMatchObject({ esperadoCent: 10800, pagoCent: 10800 });
+});

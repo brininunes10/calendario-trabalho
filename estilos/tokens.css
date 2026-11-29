@@ -1,0 +1,78 @@
+/* Tokens do Ponto. Fonte de verdade: DESIGN.md (secções 2, 3, 5, 6 e 8). */
+:root {
+  color-scheme: light dark;
+
+  --bg1: #F7F9FC;
+  --bg2: #EDF2F9;
+  --glass: rgba(255, 255, 255, .66);
+  --glass-edge: rgba(255, 255, 255, .9);
+  --glass-on: rgba(255, 255, 255, .85); /* separador ativo sobre o vidro */
+  --glass-folha: rgba(255, 255, 255, .88); /* folhas: mais densas, tapam a barra de separadores */
+  --card: #FFFFFF;
+  --card-2: #F2F5FA;
+  --ink: #121722;
+  --ink-2: #556071;
+  --line: #D5DDE8;
+  --accent: #1F5FD1;
+  --accent-ink: #FFFFFF;
+  --erro: #9A3A2E;
+  --sombra: 0 8px 30px rgba(20, 40, 80, .10);
+  --veu: rgba(18, 23, 34, .22);
+  --sombra-borda: rgba(85, 96, 113, .35); /* "há mais para o lado" nas tabelas que deslizam */
+
+  /* Tipos de dia (fundo / texto) */
+  --fer-bg: #DDF3E3; --fer-ink: #1B6630;
+  --lic-bg: #FBE5E2; --lic-ink: #9A3A2E;
+  --hol-bg: #FBEECF; --hol-ink: #7E5300;
+  --we-bg: #E9EEF5;  --we-ink: #5F6A7E;
+  --fa-bg: #ECEEF2;  --fa-ink: #3F4654; --fa-risca: rgba(63, 70, 84, .10);
+  --tl-risca: #FBE5E2; /* trabalho na licença: risca sobre --card, texto --ink */
+
+  /* Forma */
+  --r-dia: 12px;
+  --r-dia-compacto: 10px;
+  --r-cartao: 14px;
+  --r-painel: 20px;
+  --r-barra: 24px;
+  --margem: 16px;
+
+  /* Vidro */
+  --vidro: blur(22px) saturate(170%);
+  --vidro-barra: blur(24px) saturate(180%);
+
+  /* Movimento */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+  --t-toque: 100ms;
+  --t-folha: 260ms;
+
+  --letra: system-ui, -apple-system, "SF Pro Text", "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg1: #0E1320;
+    --bg2: #151B2B;
+    --glass: rgba(28, 34, 50, .6);
+    --glass-edge: rgba(255, 255, 255, .08);
+    --glass-on: rgba(255, 255, 255, .09);
+    --glass-folha: rgba(28, 34, 50, .9);
+    --card: #1A2030;
+    --card-2: #232B3F;
+    --ink: #E8ECF4;
+    --ink-2: #A3ACBD;
+    --line: #2E3750;
+    --accent: #6FA0FF;
+    --accent-ink: #0E1320;
+    --erro: #F4BDB4;
+    --sombra: 0 8px 30px rgba(0, 0, 0, .35);
+    --veu: rgba(0, 0, 0, .45);
+    --sombra-borda: rgba(163, 172, 189, .35);
+
+    --fer-bg: #183A25; --fer-ink: #A9E3B9;
+    --lic-bg: #47231F; --lic-ink: #F4BDB4;
+    --hol-bg: #40310C; --hol-ink: #F2CE80;
+    --we-bg: #1F2738;  --we-ink: #9CA7BC;
+    --fa-bg: #262B36;  --fa-ink: #C4CBD8; --fa-risca: rgba(196, 203, 216, .10);
+    --tl-risca: #47231F;
+  }
+}

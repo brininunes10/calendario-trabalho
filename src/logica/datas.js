@@ -31,3 +31,10 @@ export function intervalo(inicio, fim) {
   for (let d = inicio; d <= fim; d = somarDias(d, 1)) dias.push(d);
   return dias;
 }
+
+// 'AAAA-MM-DD' que existe no calendário (recusa 2026-02-30, 2026-13-01, …).
+export function dataValida(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const ms = Date.parse(`${s}T00:00:00Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === s;
+}

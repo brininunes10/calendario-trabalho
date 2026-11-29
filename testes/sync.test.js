@@ -60,6 +60,21 @@ test('aplicar grava logo e fica pendente', async () => {
   expect(outra.pendentes()).toBe(1);
 });
 
+test('aplicarVarias grava todas pela ordem e avisa uma vez', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.pronto;
+  let avisos = 0;
+  sync.aoMudar(() => avisos++);
+  await sync.aplicarVarias([dia('2026-11-02', 'ferias', '2026-11-01T10:00:00.000Z'), dia('2026-11-03', 'ferias', '2026-11-01T10:00:01.000Z')]);
+  expect((await local.ler('dias')).map((d) => d.data)).toEqual(['2026-11-02', '2026-11-03']);
+  expect(sync.pendentes()).toBe(2);
+  expect(avisos).toBe(1);
+  // Uma op inválida recusa o conjunto antes de gravar.
+  await expect(sync.aplicarVarias([dia('2026-11-04', 'ferias'), { tabela: 'notas', tipo: 'upsert', linha: {} }])).rejects.toThrow();
+  expect(await local.ler('dias')).toHaveLength(2);
+});
+
 test('sincronizar envia por ordem e esvazia', async () => {
   const local = await nova();
   const remoto = remotoFalso();
@@ -198,7 +213,7 @@ test('demo + ctxDe dá o calendário sintético', async () => {
   expect(ctx.recibos.get('2026-03')).toEqual({ dias_pagos: 22, valor_cent: 13200 });
   for (let m = 1; m <= 12; m++) expect(totaisMes(2026, m, ctx, '2026-11-27')).toEqual(totaisMes(2026, m, sintetico, '2026-11-27'));
   expect(totaisAno(2026, ctx, '2026-11-27')).toEqual(totaisAno(2026, sintetico, '2026-11-27'));
-  expect(await local.ler('notas')).toHaveLength(3);
+  expect(await local.ler('notas')).toHaveLength(6);
   const [anexo] = await local.ler('anexos');
   expect(anexo.tipo_mime).toBe('image/svg+xml');
   expect(await criarDemo().urlTemporario(anexo.caminho)).toMatch(/^data:image\/svg\+xml/);
@@ -394,4 +409,92 @@ test('caminho do anexo sem o nome original', () => {
   expect(caminhoAnexo('u1', 'a1', '.oculto')).toBe('u1/a1.bin');
   expect(caminhoAnexo('u1', 'a1', 'ficha.çã')).toBe('u1/a1.ca');
   expect(caminhoAnexo('u1', 'a1', 'x.')).toBe('u1/a1.bin');
+});
+
+// Uma alteração feita a meio da leitura do servidor (entre ler o aparelho e gravar o que veio)
+// não pode ser apagada nem substituída pela linha do servidor.
+function localComAlteracaoAMeio(local, quando, fazer) {
+  let feito = false;
+  const aMeio = (original) => async (tabela, ...resto) => {
+    const vigiar = tabela === 'dias' && !feito && (original !== local.ler || resto[0]?.comApagadas);
+    if (!vigiar) return original(tabela, ...resto);
+    feito = true;
+    if (quando === 'antes') { await fazer(); return original(tabela, ...resto); }
+    const r = original(tabela, ...resto);
+    await fazer();
+    return r;
+  };
+  return { ...local, ler: aMeio(local.ler), ...(local.trocar ? { trocar: aMeio(local.trocar) } : {}) };
+}
+
+test('alteração feita durante a leitura do servidor sobrevive (não é substituída)', async () => {
+  const base = await nova();
+  const remoto = remotoFalso();
+  remoto.puxar = async () => ({ tabelas: { dias: [{ data: '2026-11-05', tipo: 'trabalho', atualizado_em: '2026-01-01T00:00:00.000Z', apagado: false }] } });
+  let sync;
+  const local = localComAlteracaoAMeio(base, 'depois', () => sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-20T10:00:00.000Z')));
+  sync = criarSync(local, remoto);
+  await sync.pronto;
+  await sync.sincronizar();
+  expect((await base.ler('dias')).find((d) => d.data === '2026-11-05').tipo).toBe('ferias');
+  expect(sync.pendentes()).toBe(1);
+});
+
+test('linha criada durante a leitura do servidor não é apagada', async () => {
+  const base = await nova();
+  const remoto = remotoFalso();
+  remoto.puxar = async () => ({ tabelas: { dias: [] } });
+  let sync;
+  const local = localComAlteracaoAMeio(base, 'antes', () => sync.aplicar(dia('2026-11-06', 'ferias', '2026-11-20T10:00:00.000Z')));
+  sync = criarSync(local, remoto);
+  await sync.pronto;
+  await sync.sincronizar();
+  expect((await base.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
+});
+
+test('números fora do int do Postgres nunca entram na fila', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.pronto;
+  const pag = (valor_cent) => ({ tabela: 'pagamentos', tipo: 'upsert', linha: { id: 'p1', data: '2026-11-05', descricao: '', dias: 1, valor_cent, licenca_id: null } });
+  await expect(sync.aplicar(pag(99999999999))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(2 ** 31))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(12.5))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicar(pag(Number.NaN))).rejects.toThrow(/fora do intervalo/);
+  await expect(sync.aplicarVarias([dia('2026-11-04', 'ferias'), pag(2 ** 31)])).rejects.toThrow(/fora do intervalo/);
+  expect(await local.fila()).toEqual([]);
+  expect(await local.ler('dias')).toEqual([]);
+  await sync.aplicar(pag(2 ** 31 - 1));
+  expect(sync.pendentes()).toBe(1);
+});
+
+test('erro ao enviar diz qual foi a alteração; descartar tira-a da fila e da cópia local', async () => {
+  const local = await nova();
+  const remoto = remotoFalso();
+  const sync = criarSync(local, remoto);
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  await sync.aplicar(dia('2026-11-06', 'falta', '2026-11-06T10:00:00.000Z'));
+  const enviar = remoto.enviar;
+  remoto.enviar = async (op) => { if (op.linha.data === '2026-11-05') throw new Error('recusado'); return enviar(op); };
+  const r = await sync.sincronizar();
+  expect(r).toMatchObject({ enviadas: 0, falhadas: 2 });
+  expect(r.op.linha.data).toBe('2026-11-05');
+  await sync.descartar(r.op.id_local);
+  expect(sync.pendentes()).toBe(1);
+  expect((await local.ler('dias')).map((d) => d.data)).toEqual(['2026-11-06']);
+  expect(await sync.sincronizar()).toMatchObject({ enviadas: 1, falhadas: 0 });
+  // Uma op que já não está na fila: nada acontece.
+  await sync.descartar('nao-existe');
+  expect(sync.pendentes()).toBe(0);
+});
+
+test('descartar uma alteração deixa a linha local quando outra na fila é da mesma chave', async () => {
+  const local = await nova();
+  const sync = criarSync(local, remotoFalso());
+  await sync.aplicar(dia('2026-11-05', 'ferias', '2026-11-05T10:00:00.000Z'));
+  await sync.aplicar(dia('2026-11-05', 'falta', '2026-11-05T11:00:00.000Z'));
+  const [primeira] = await local.fila();
+  await sync.descartar(primeira.id_local);
+  expect(sync.pendentes()).toBe(1);
+  expect((await local.ler('dias'))[0].tipo).toBe('falta');
 });

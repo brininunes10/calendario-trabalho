@@ -1,0 +1,35 @@
+# Um pedido pequeno ao Supabase a cada 3 dias, para o projeto gratuito não entrar em pausa.
+# Precisa dos segredos SUPABASE_URL e SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions).
+name: Manter o Supabase ativo
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  pedido:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pedido ao Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Faltam os segredos SUPABASE_URL e SUPABASE_ANON_KEY (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          estado=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --max-time 30 --retry 3 --retry-delay 10 --retry-all-errors \
+            --header "apikey: ${SUPABASE_ANON_KEY}" \
+            "${SUPABASE_URL%/}/rest/v1/anos?select=ano&limit=1") || estado="sem resposta"
+          echo "Resposta do Supabase: $estado"
+          # 200: respondeu; 401: respondeu mas pede sessão (também conta como uso). Tudo o resto falha à vista.
+          if [ "$estado" != "200" ] && [ "$estado" != "401" ]; then
+            echo "::error::O Supabase respondeu $estado (esperava 200 ou 401). Confirme os segredos e se o projeto está em pausa."
+            exit 1
+          fi
