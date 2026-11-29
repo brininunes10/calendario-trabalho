@@ -12,8 +12,8 @@ test('valor escrito à mão em cêntimos', () => {
   expect(paraCent('132')).toBe(13200);
   expect(paraCent('132,5')).toBe(13250);
   expect(paraCent('132,05')).toBe(13205);
-  expect(paraCent('1 176,00 €')).toBe(117600);
-  expect(paraCent('1.176,00')).toBe(117600);
+  expect(paraCent('1 234,00 €')).toBe(123400);
+  expect(paraCent('1.234,00')).toBe(123400);
   expect(paraCent('132.50')).toBe(13250);
   expect(paraCent('12,345')).toBeNaN();
   expect(paraCent('-3')).toBeNaN();

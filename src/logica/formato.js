@@ -25,7 +25,7 @@ export function diaEMes(data) {
 export const MAX_VALOR_DIARIO_CENT = 100000; // 1000,00 €
 export const MAX_VALOR_CENT = 100000000; // 1 000 000,00 €
 
-// Texto escrito à mão ('132', '132,5', '1 176,00 €', '132.50') → cêntimos; null se vazio; NaN se inválido.
+// Texto escrito à mão ('132', '132,5', '1 234,00 €', '132.50') → cêntimos; null se vazio; NaN se inválido.
 export function paraCent(texto) {
   let s = String(texto ?? '').replace(/[\s €]/g, '');
   if (!s) return null;
