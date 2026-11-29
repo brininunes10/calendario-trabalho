@@ -1,0 +1,149 @@
+// Sincronização: cada alteração grava logo na cópia local e entra na fila;
+// a fila é enviada por ordem quando há rede e depois lê-se tudo do servidor
+// (poucas centenas de linhas por ano; ler só "o que mudou desde" perderia
+// edições feitas offline noutro aparelho, que chegam com hora anterior).
+
+import { EDITAVEIS, SO_INSERCAO, TABELAS, chaveDe } from './local.js';
+
+const agoraIso = () => new Date().toISOString();
+const novoId = () => globalThis.crypto.randomUUID();
+
+// Hora como hora (o servidor devolve '+00:00', o aparelho 'Z' com milésimos).
+export const maisRecente = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
+
+function validar(op) {
+  if (!TABELAS.includes(op.tabela)) throw new Error(`tabela desconhecida: ${op.tabela}`);
+  if (SO_INSERCAO.includes(op.tabela) && op.tipo !== 'insert') {
+    throw new Error(`${op.tabela}: só se acrescentam linhas, nunca se alteram nem apagam`);
+  }
+  if (EDITAVEIS.includes(op.tabela) && op.tipo !== 'upsert' && op.tipo !== 'delete') {
+    throw new Error(`${op.tabela}: use upsert ou delete`);
+  }
+}
+
+export function criarSync(local, remoto) {
+  let n = 0;
+  let emCurso = null;
+  const ouvintes = new Set();
+  const avisar = () => { for (const fn of ouvintes) { try { fn(); } catch { /* um ouvinte não trava os outros */ } } };
+  const contar = async () => { n = (await local.fila()).length; avisar(); };
+  const pronto = contar();
+
+  async function aplicar(op) {
+    validar(op);
+    await pronto;
+    const quando = op.criada_no_aparelho ?? agoraIso();
+    let tipo = op.tipo;
+    let linha = { ...op.linha };
+    if (tipo === 'delete') {
+      // Apagar é marcar: vai como upsert com apagado = true e a hora do apagar,
+      // para "ganha a mais recente" valer também contra edições mais antigas.
+      const k = chaveDe(op.tabela, linha);
+      const existente = (await local.ler(op.tabela, { comApagadas: true })).find((l) => chaveDe(op.tabela, l) === k);
+      if (!existente) throw new Error(`${op.tabela}: nada para apagar em ${k}`);
+      linha = { ...existente, ...linha, apagado: true };
+      tipo = 'upsert';
+    } else if (tipo === 'upsert') linha.apagado = false;
+    // Sempre a hora desta alteração: uma linha copiada ({...linha, campo}) traz a hora antiga
+    // e perderia contra o servidor. Para fixar a hora, passa-se op.criada_no_aparelho.
+    if (tipo === 'upsert') linha.atualizado_em = quando;
+    if (op.tipo === 'insert') {
+      const campo = op.tabela === 'anexos' ? 'criado_no_aparelho' : 'criada_no_aparelho';
+      if (!linha[campo]) linha[campo] = quando;
+    }
+    const completa = { tabela: op.tabela, tipo, linha, id_local: op.id_local ?? novoId(), criada_no_aparelho: quando };
+    const ficheiro = op.ficheiro ?? null;
+    if (ficheiro && op.tabela !== 'anexos') throw new Error('só os anexos levam ficheiro');
+    // Um anexo sem ficheiro ficaria partido para sempre: recusa-se já.
+    if (op.tabela === 'anexos' && !ficheiro) throw new Error(`anexo ${linha.id} sem ficheiro`);
+    // Linha, ficheiro e fila na mesma transação: ou fica tudo, ou nada.
+    await local.registar(completa, ficheiro);
+    await contar();
+  }
+
+  async function enviarFila() {
+    const fila = await local.fila();
+    let enviadas = 0;
+    for (const op of fila) {
+      try {
+        // O ficheiro vai antes da linha do anexo (a linha aponta para ele).
+        if (op.tabela === 'anexos') {
+          const blob = await local.lerFicheiro(op.linha.id);
+          // Sem ficheiro não se envia a linha: fica na fila e a sincronização pára aqui.
+          if (!blob) throw new Error(`anexo ${op.linha.id} sem ficheiro no aparelho`);
+          await remoto.enviarFicheiro(op.linha.caminho, blob);
+        }
+        await remoto.enviar(op);
+        await local.tirarDaFila(op.id_local);
+        enviadas++;
+        await contar();
+      } catch (erro) {
+        // Pára no primeiro erro: o resto espera, pela mesma ordem (pai antes dos filhos).
+        return { enviadas, falhadas: fila.length - enviadas, erro };
+      }
+    }
+    return { enviadas, falhadas: 0 };
+  }
+
+  async function juntar({ tabelas }) {
+    // Linhas com alterações ainda na fila ficam como estão no aparelho.
+    const pendentes = new Set((await local.fila()).map((op) => `${op.tabela}:${chaveDe(op.tabela, op.linha)}`));
+    for (const [tabela, linhas] of Object.entries(tabelas ?? {})) {
+      if (!TABELAS.includes(tabela)) continue;
+      const atuais = new Map((await local.ler(tabela, { comApagadas: true })).map((l) => [chaveDe(tabela, l), l]));
+      const gravar = [];
+      const vistas = new Set();
+      for (const l of linhas) {
+        const k = chaveDe(tabela, l);
+        vistas.add(k);
+        if (pendentes.has(`${tabela}:${k}`)) continue;
+        const aqui = atuais.get(k);
+        if (EDITAVEIS.includes(tabela) && aqui && maisRecente(aqui.atualizado_em, l.atualizado_em)) continue;
+        gravar.push(l);
+      }
+      if (gravar.length) await local.gravar(tabela, gravar);
+      // O que o servidor não tem e não está na fila não existe: sai do aparelho.
+      // Só nas tabelas editáveis: notas, versões e anexos nunca se apagam no aparelho.
+      if (EDITAVEIS.includes(tabela)) {
+        const apagar = [...atuais].filter(([k]) => !vistas.has(k) && !pendentes.has(`${tabela}:${k}`)).map(([, l]) => l);
+        if (apagar.length) await local.apagar(tabela, apagar);
+      }
+    }
+  }
+
+  async function correr() {
+    await pronto;
+    const r = await enviarFila();
+    if (r.falhadas) return r;
+    try {
+      await juntar(await remoto.puxar());
+      avisar();
+    } catch (erro) {
+      return { ...r, erro };
+    }
+    return r;
+  }
+
+  return {
+    pronto,
+    aplicar,
+    // Uma de cada vez: um pedido enquanto outra corre espera pela mesma.
+    sincronizar: () => (emCurso ??= correr().finally(() => { emCurso = null; })),
+    pendentes: () => n,
+    aoMudar: (fn) => { ouvintes.add(fn); return () => ouvintes.delete(fn); },
+  };
+}
+
+// Contexto para a lógica dos dias e totais (Tarefa 2). local.ler já deixa de fora as apagadas.
+export async function ctxDe(local) {
+  const [anos, dias, licencas, recibos, pagamentos] = await Promise.all(
+    ['anos', 'dias', 'licencas', 'recibos', 'pagamentos'].map((t) => local.ler(t)),
+  );
+  return {
+    anos: new Map(anos.map((a) => [a.ano, a])),
+    marcacoes: new Map(dias.map((d) => [d.data, d.tipo])),
+    licencas,
+    recibos: new Map(recibos.map((r) => [`${r.ano}-${String(r.mes).padStart(2, '0')}`, { dias_pagos: r.dias_pagos, valor_cent: r.valor_cent ?? null }])),
+    pagamentos,
+  };
+}
