@@ -152,9 +152,14 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
     <div class="subsidio"><span>Subsídio de alimentação</span><b>${euros(tm.subsidioCent)}</b></div>
     <p class="diferenca">${fraseRecibo(c, mes, valor)}</p>
     ${naLicenca}
+    ${configAno(ano, ctx).concelho ? '' : `<p class="sem-concelho">Escolha o seu concelho nas <a href="#definicoes" class="ir-concelho">Definições</a> para contar o feriado municipal.</p>`}
     <button type="button" class="botao-sec botao-recibo">${recibo ? 'Alterar recibo' : 'Registar recibo'}</button>`;
   const botao = caixa.querySelector('.botao-recibo');
   botao.addEventListener('click', () => abrirRecibo(ano, mes));
+  caixa.querySelector('.ir-concelho')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    irPara('definicoes', { ano, foco: 'concelho' });
+  });
   if (tinhaFoco) botao.focus({ preventScroll: true });
 }
 
