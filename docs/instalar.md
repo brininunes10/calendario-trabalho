@@ -235,6 +235,8 @@ Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se p
 2. **Abrir sem rede.** Com a app já aberta uma vez com rede, ligue o modo de avião e feche e volte a abrir a app (no iPhone, a partir do ecrã principal). Deve abrir no mês, com os dados do aparelho e o aviso **Sem rede: sincronização em pausa**, e não no ecrã **Ligar ao Supabase** nem em branco.
 3. **Voltar à rede.** Desligue o modo de avião. O aviso desaparece e as alterações feitas sem rede são enviadas.
 
+Os anos guardados antes do feriado municipal não têm concelho até se escolher um em **Definições**; até lá, os totais contam esse dia como dia de trabalho.
+
 ## Se algo correr mal
 
 - **"E-mail ou palavra-passe errados":** confirme o e-mail. Se não se lembra da palavra-passe, use **Esqueci-me da palavra-passe**.

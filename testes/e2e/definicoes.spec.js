@@ -163,7 +163,10 @@ test('concelho do ano: lista por distrito com o feriado; mudar grava e muda o M�
 
   await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: quarta, 24 de junho (São João).');
   await campo.selectOption('lisboa');
-  await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: sábado, 13 de junho (Santo António).');
+  await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: sábado, 13 de junho (Santo António) (calha ao fim de semana).');
+  await campo.selectOption('gondomar');
+  await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: segunda, 5 de outubro (Nossa Senhora do Rosário) (já é feriado nacional).');
+  await campo.selectOption('lisboa');
   await s.getByRole('button', { name: 'Guardar' }).click();
   await expect(s.locator('[role="status"]')).toHaveText('Guardado.');
   expect((await ler(page, 'anos')).find((x) => x.ano === 2026).concelho).toBe('lisboa');

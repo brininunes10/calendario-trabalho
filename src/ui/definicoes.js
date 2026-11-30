@@ -8,7 +8,7 @@ import { diaDaSemana, intervalo, dataValida } from '../logica/datas.js';
 import { euros, paraCent, dataLonga, diaEMes, nomeDiaLongo, MAX_VALOR_DIARIO_CENT, MAX_VALOR_CENT } from '../logica/formato.js';
 import { prepararImportacao, folhasValidas } from '../logica/importar-excel.js';
 import { CONCELHOS, concelho as concelhoPorId } from '../logica/concelhos.js';
-import { dataFeriadoMunicipal } from '../logica/feriados.js';
+import { dataFeriadoMunicipal, feriados } from '../logica/feriados.js';
 import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
@@ -40,7 +40,8 @@ function ajudaConcelho(id, ano) {
   const c = concelhoPorId(id);
   if (!c) return 'O feriado municipal do concelho onde trabalha conta como feriado. Sem concelho, não conta nenhum.';
   const data = dataFeriadoMunicipal(c, ano);
-  return `Feriado municipal em ${ano}: ${nomeDiaLongo(diaDaSemana(data)).toLowerCase()}, ${diaEMes(data)} (${c.feriado}).`;
+  const nota = feriados(ano, { carnaval: false }).has(data) ? ' (já é feriado nacional)' : diaDaSemana(data) >= 5 ? ' (calha ao fim de semana)' : '';
+  return `Feriado municipal em ${ano}: ${nomeDiaLongo(diaDaSemana(data)).toLowerCase()}, ${diaEMes(data)} (${c.feriado})${nota}.`;
 }
 function selectConcelho(id, ano, escolhido, ajuda) {
   const valor = concelhoPorId(escolhido)?.id ?? '';
