@@ -2,7 +2,7 @@
 // O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], opcoes: null });
+const chamadas = (globalThis.__supabaseFalso = { clientes: [], entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -37,6 +37,7 @@ const erroApi = (message, code, status) => Object.assign(new Error(message), { n
 // memória e nunca toca no localStorage.
 export function createClient(url, chave, opcoes) {
   const emMemoria = opcoes?.auth?.persistSession === false;
+  if (!emMemoria) chamadas.clientes.push({ url, chave });
   if (!emMemoria) chamadas.opcoes = opcoes ?? null;
   let memoria = null;
   const store = {
@@ -178,6 +179,14 @@ export async function semRede(alvo, { atrasoSupabaseMs = 0 } = {}) {
 
 export const CONFIG = { url: 'https://exemplo.supabase.co', chave: 'chave-publica-de-exemplo' };
 export const configB64 = (c = CONFIG) => Buffer.from(JSON.stringify(c)).toString('base64');
+
+// Sem projeto por omissão (config.js vazio): o ecrã «Ligar ao Supabase» aparece à primeira abertura.
+export async function semConfigPadrao(page) {
+  await page.route('**/config.js', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: "export const CONFIG_PADRAO = { url: '', chave: '' };",
+  }));
+}
 
 export async function comConfig(page, c = CONFIG) {
   await page.addInitScript((v) => localStorage.setItem('ponto-config', v), JSON.stringify(c));

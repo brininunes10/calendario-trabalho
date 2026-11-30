@@ -10,9 +10,9 @@ Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na ap
 
 ## Privacidade
 
-- Este repositório não tem dados pessoais: nem nomes, nem emails, nem endereços de projetos, nem chaves.
+- Este repositório não tem dados pessoais nem chaves secretas: só o endereço do projeto e a chave publicável (pública por desenho), em `config.js`.
 - Os dados ficam no projeto Supabase de quem gere a app, com regras que só deixam cada conta ver os seus. Quem gere o projeto consegue vê-los no painel; o ecrã **Criar conta** avisa disto e diz que, para apagar a conta, se pede a essa pessoa (como fazer: [docs/instalar.md](docs/instalar.md), passo 3.6).
-- O endereço do projeto e a chave pública colam-se uma vez em cada aparelho e ficam guardados só nesse aparelho.
+- O projeto por omissão está definido em `config.js` (só a chave publicável, `sb_publishable_…`; nunca a secreta nem a `service_role`), por isso o endereço simples da app funciona sem mais nada. A ligação `#config=…` é opcional, para um projeto diferente; o que ficar guardado no aparelho tem prioridade.
 - Os testes usam apenas dados inventados.
 
 ## Desenvolvimento
