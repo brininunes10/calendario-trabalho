@@ -156,7 +156,9 @@ Cada pessoa pode, em **Definições** → **Conta**:
 - **Exportar os meus dados**: um ficheiro ZIP com tudo o que guardou (dias, anos, recibos, licenças, pagamentos, notas com o histórico e os anexos), com um `LEIA-ME.txt` que explica o conteúdo. Não precisa de nada no servidor.
 - **Apagar a minha conta**: depois de escrever a palavra-passe e confirmar, apaga os ficheiros, os dados e a conta. Para isto funcionar, é preciso publicar **uma vez** a Edge Function `apagar-conta`, que está em `supabase/functions/apagar-conta/index.ts`.
 
-As regras do passo 2 não deixam a app apagar notas, anexos nem ficheiros. A função corre no Supabase com a chave de serviço (`service_role`), que o Supabase lhe dá sozinho: não é preciso copiar nenhuma chave, e a chave de serviço nunca vai para a app nem para este repositório. A função só apaga a conta de quem a chama (pela sessão), nunca outra.
+Antes de publicar a função, corra outra vez o `supabase/schema.sql` (passo 2), se a base foi criada antes desta versão. Liga cada linha à conta (`auth.users`) com «apagar em cascata». Assim, apagar a conta apaga as linhas na mesma operação, e um envio atrasado de outro aparelho (o token ainda vale até uma hora) já não cria linhas sem dono. Os ficheiros enviados nesse intervalo podem ainda ficar: aparecem em **Storage** → **anexos** como uma pasta com o id de uma conta que já não existe, e podem apagar-se aí.
+
+As regras do passo 2 não deixam a app apagar notas, anexos nem ficheiros. A função corre no Supabase com a chave de serviço (`service_role`), que o Supabase lhe dá sozinho: não é preciso copiar nenhuma chave, e a chave de serviço nunca vai para a app nem para este repositório. A função só apaga a conta de quem a chama (pela sessão), nunca outra. E só aceita uma sessão aberta com a palavra-passe há menos de 5 minutos (a app abre-a ao pedir a palavra-passe): um token copiado de um aparelho não chega para apagar a conta.
 
 **Publicar pelo painel**
 

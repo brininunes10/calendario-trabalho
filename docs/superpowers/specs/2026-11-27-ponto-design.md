@@ -166,7 +166,11 @@ A pessoa decidiu abrir a app a colegas: **qualquer pessoa pode criar conta** com
   `apagar-conta` (`supabase/functions/apagar-conta/index.ts`), que identifica a pessoa só pelo token da sessão e, com a chave de
   serviço, apaga os ficheiros em `anexos/<user_id>/`, as linhas de todas as tabelas (por ordem das chaves estrangeiras) e o
   utilizador; pode repetir-se. Com sucesso, a app apaga a cópia local, termina a sessão e mostra «A sua conta foi apagada.» no
-  ecrã de entrada; com erro, não apaga nada no aparelho. O esquema não muda: a app continua sem DELETE nas tabelas.
+  ecrã de entrada; com erro, não apaga nada no aparelho. A função só aceita o token da sessão acabada de abrir com a palavra-passe (`amr` com `password` há menos de 5 minutos):
+  um token roubado não basta. Se a resposta se perder, a app pergunta ao servidor (`getUser`) se a conta ainda existe e, se não
+  existir, trata-a como apagada. O esquema liga cada tabela a `auth.users` com `on delete cascade` (`not valid`): apagar o
+  utilizador apaga as linhas, e um envio atrasado com um token ainda válido falha em vez de criar linhas sem dono. A app continua
+  sem DELETE nas tabelas. A exportação monta o ZIP em fluxo (cada anexo entra logo e é largado), para caber na memória do iPhone.
 - Isolamento: as regras de acesso já existentes (cada linha só para `auth.uid()`) separam as pessoas; nada muda no esquema.
 - Alternativas consideradas: só por convite (contas criadas no painel; sem email) e limitar ao domínio da empresa — a pessoa preferiu registo aberto.
 
