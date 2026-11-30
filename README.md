@@ -1,6 +1,6 @@
-# Ponto
+# Calendário
 
-O Ponto é uma app para o telemóvel e para o computador que substitui o calendário de trabalho em Excel. Mostra cada mês com os dias de trabalho, férias, licenças, feriados e faltas, conta o subsídio de alimentação e as férias por gozar, compara com os recibos e guarda notas com anexos. Funciona sem rede e sincroniza quando a rede volta.
+O Calendário é uma app para o telemóvel e para o computador que substitui o calendário de trabalho em Excel. Mostra cada mês com os dias de trabalho, férias, licenças, feriados e faltas, conta o subsídio de alimentação e as férias por gozar, compara com os recibos e guarda notas com anexos. Funciona sem rede e sincroniza quando a rede volta.
 
 ## Como usar
 

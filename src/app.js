@@ -484,7 +484,7 @@ async function terminarSessao({ mudarLigacao = false, aceitar = [] } = {}) {
       console.error(erro);
       return {
         erro: erro?.bloqueada
-          ? 'Não foi possível apagar os dados deste aparelho: o Ponto está aberto noutro separador. Feche-o e recarregue esta página.'
+          ? 'Não foi possível apagar os dados deste aparelho: o Calendário está aberto noutro separador. Feche-o e recarregue esta página.'
           : 'Não foi possível apagar os dados deste aparelho. Recarregue a página e tente outra vez.',
       };
     }
@@ -527,7 +527,7 @@ let anoVisto = null; // ano da última vista de ano
 function montarShell() {
   const links = SECOES.map(([id, nome]) => `<a href="#${id}" data-secao="${id}">${nome}</a>`).join('');
   raiz.innerHTML = `<a class="saltar" href="#conteudo">Saltar para o conteúdo</a><div class="app">
-    <nav class="lateral" aria-label="Secções"><div class="marca">Ponto${demo ? '<small>Dados de exemplo</small>' : ''}</div>${links}</nav>
+    <nav class="lateral" aria-label="Secções"><div class="marca">Calendário${demo ? '<small>Dados de exemplo</small>' : ''}</div>${links}</nav>
     <main class="principal">
       ${demo ? '<p class="etiqueta-demo">Dados de exemplo</p>' : ''}
       <div class="sync" role="status"></div>

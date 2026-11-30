@@ -138,7 +138,7 @@ function opcoes(select, pares, valor) {
 // ---------- CSV ----------
 
 function exportarCsv(lista) {
-  const nome = filtros.mes ? `Ponto-notas-${filtros.mes}.csv` : 'Ponto-notas-todas.csv';
+  const nome = filtros.mes ? `Calendario-notas-${filtros.mes}.csv` : 'Calendario-notas-todas.csv';
   descarregar(new Blob([notasCsv(lista)], { type: 'text/csv;charset=utf-8' }), nome);
 }
 
@@ -217,7 +217,7 @@ async function exportarPdf({ lista, tabelas }, f) {
   caixa.className = 'impressao';
   document.body.append(caixa);
   caixa.innerHTML = `<header class="imp-topo">
-      <h1>Notas · Ponto</h1>
+      <h1>Notas · Calendário</h1>
       <p>Período: ${esc(periodo)}</p>
       <p>Filtros: ${esc(textoFiltros(f))}</p>
       <p>${esc(contar(lista.length))} · exportado a ${esc(dataHora(new Date().toISOString()))}</p>

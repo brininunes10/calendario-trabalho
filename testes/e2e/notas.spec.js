@@ -289,7 +289,7 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   // CSV do mês: UTF-8 com BOM.
   await filtrarMes(page, 'novembro de 2026');
   const [descarga] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Exportar CSV' }).click()]);
-  expect(descarga.suggestedFilename()).toBe('Ponto-notas-2026-11.csv');
+  expect(descarga.suggestedFilename()).toBe('Calendario-notas-2026-11.csv');
   const texto = await readFile(await descarga.path(), 'utf8');
   expect(texto.charCodeAt(0)).toBe(0xFEFF);
   expect(texto).toContain('Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em');
