@@ -2,7 +2,7 @@
 // O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0 });
+const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -28,7 +28,15 @@ function consulta(auth) {
   };
   return q;
 }
-export function createClient() {
+// Sessão nova de uma conta (como o servidor a dá ao entrar, registar ou abrir uma ligação de email).
+function sessaoDe(id, email) {
+  const session = { access_token: 'falso', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, email } };
+  localStorage.setItem(CHAVE, JSON.stringify(session));
+  return session;
+}
+const erroApi = (message, code, status) => Object.assign(new Error(message), { name: 'AuthApiError', code, status });
+export function createClient(url, chave, opcoes) {
+  chamadas.opcoes = opcoes ?? null;
   const auth = {
     // Sessão com expires_at no passado: renova-se como o supabase-js. Sem rede, devolve
     // session: null com um AuthRetryableFetchError e não apaga a sessão guardada.
@@ -59,6 +67,59 @@ export function createClient() {
       const session = { access_token: 'falso', user: { id: args.email === 'outra@exemplo.pt' ? 'v' : 'u', email: args.email } };
       localStorage.setItem(CHAVE, JSON.stringify(session));
       return { data: { session }, error: null };
+    },
+    // Criar conta. Por omissão o servidor pede confirmação por email (sem sessão);
+    // localStorage 'falso-confirmar' = 'desligada' devolve logo a sessão (conta 'n').
+    // E-mails especiais: existe@ (já registado), escondida@ (já registado, resposta disfarçada),
+    // muitos@ (limite de emails), sem-rede@ (falha de rede), fechado@ (registos desligados);
+    // palavra-passe 'fraca1234' (o servidor acha-a fraca).
+    async signUp(args) {
+      chamadas.registos.push(args);
+      const { email, password } = args;
+      if (semRede() || email === 'sem-rede@exemplo.pt') return { data: { user: null, session: null }, error: erroDeRede() };
+      if (email === 'existe@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('User already registered', 'user_already_exists', 422) };
+      if (email === 'fechado@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('Signups not allowed for this instance', 'signup_disabled', 422) };
+      if (email === 'muitos@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('email rate limit exceeded', 'over_email_send_rate_limit', 429) };
+      if (password === 'fraca1234') return { data: { user: null, session: null }, error: erroApi('Password is known to be weak and easy to guess, please choose a different one.', 'weak_password', 422) };
+      if (email === 'escondida@exemplo.pt') return { data: { user: { id: 'x', email, identities: [] }, session: null }, error: null };
+      const user = { id: 'n', email, identities: [{ id: 'i' }] };
+      if (localStorage.getItem('falso-confirmar') === 'desligada') return { data: { user, session: sessaoDe('n', email) }, error: null };
+      return { data: { user, session: null }, error: null };
+    },
+    // Pedir a ligação para mudar a palavra-passe: responde sempre que sim (exceto rede e limite).
+    async resetPasswordForEmail(email, opcoes) {
+      chamadas.recuperar.push({ email, opcoes });
+      if (semRede() || email === 'sem-rede@exemplo.pt') return { data: null, error: erroDeRede() };
+      if (email === 'muitos@exemplo.pt') return { data: null, error: erroApi('email rate limit exceeded', 'over_email_send_rate_limit', 429) };
+      return { data: {}, error: null };
+    },
+    // Mudar a palavra-passe da sessão. 'mesma-senha' é a atual; 'fraca1234' é fraca.
+    async updateUser(atributos) {
+      chamadas.novaSenha.push(atributos);
+      if (semRede()) return { data: { user: null }, error: erroDeRede() };
+      const s = JSON.parse(localStorage.getItem(CHAVE) ?? 'null');
+      if (!s) return { data: { user: null }, error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError', status: 400 }) };
+      if (atributos.password === 'mesma-senha') return { data: { user: null }, error: erroApi('New password should be different from the old password.', 'same_password', 422) };
+      if (atributos.password === 'fraca1234') return { data: { user: null }, error: erroApi('Password is known to be weak and easy to guess, please choose a different one.', 'weak_password', 422) };
+      return { data: { user: s.user }, error: null };
+    },
+    // Tokens de uma ligação de email (#access_token=tok-<id>&refresh_token=…): entra como <id>.
+    // 'tok-usado' (ou outro sem o prefixo) é recusado como um refresh token já usado.
+    async setSession({ access_token, refresh_token }) {
+      chamadas.ligacoes.push({ access_token, refresh_token });
+      if (semRede()) return { data: { session: null, user: null }, error: erroDeRede() };
+      if (!/^tok-/.test(access_token ?? '') || access_token === 'tok-usado' || !refresh_token) {
+        return { data: { session: null, user: null }, error: erroApi('Invalid Refresh Token: Already Used', 'refresh_token_already_used', 400) };
+      }
+      const id = access_token.slice(4);
+      const session = sessaoDe(id, id + '@exemplo.pt');
+      return { data: { session, user: session.user }, error: null };
+    },
+    // ?code= (PKCE): este aparelho não tem o código de verificação, por isso falha sempre.
+    async exchangeCodeForSession(code) {
+      chamadas.ligacoes.push({ code });
+      if (semRede()) return { data: { session: null }, error: erroDeRede() };
+      return { data: { session: null }, error: erroApi('invalid request: both auth code and code verifier should be non-empty', 'validation_failed', 400) };
     },
     async signOut() { localStorage.removeItem(CHAVE); return { error: null }; },
     onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
@@ -93,13 +154,13 @@ export async function comConfig(page, c = CONFIG) {
 
 // Sessão já iniciada (só na primeira abertura: um reload não a repõe).
 // expirada: o token de acesso já passou da hora (expires_at no passado); id: o user_id.
-export async function comSessao(page, { expirada = false, id = 'u' } = {}) {
-  await page.addInitScript(({ expirada, id }) => {
+export async function comSessao(page, { expirada = false, id = 'u', email } = {}) {
+  await page.addInitScript(({ expirada, id, email }) => {
     if (sessionStorage.getItem('sessao-posta')) return;
     sessionStorage.setItem('sessao-posta', '1');
     const expires_at = Math.floor(Date.now() / 1000) + (expirada ? -60 : 3600);
-    localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at, user: { id } }));
-  }, { expirada, id });
+    localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at, user: { id, ...(email ? { email } : {}) } }));
+  }, { expirada, id, email });
 }
 
 // O token de acesso passa da hora (como uma hora depois de entrar).
@@ -128,3 +189,11 @@ export async function tamanhosDosCampos(page) {
 export async function comServidorPendurado(page) {
   await page.addInitScript(() => localStorage.setItem('falso-pendurado', '1'));
 }
+
+// O servidor cria contas sem pedir confirmação (devolve logo a sessão).
+export async function semConfirmacao(page) {
+  await page.addInitScript(() => localStorage.setItem('falso-confirmar', 'desligada'));
+}
+
+// Fragmento de uma ligação de email do Supabase (fluxo implícito).
+export const ligacaoEmail = (tipo, id = 'w') => `#access_token=tok-${id}&expires_at=9999999999&expires_in=3600&refresh_token=r-${id}&token_type=bearer&type=${tipo}`;
