@@ -499,3 +499,12 @@ test('descartar uma alteração deixa a linha local quando outra na fila é da m
   expect(sync.pendentes()).toBe(1);
   expect((await local.ler('dias'))[0].tipo).toBe('falta');
 });
+
+test('remoto: o cliente para verificar ligações de e-mail fica só em memória', async () => {
+  const f = clienteFalso();
+  const r = await criarRemoto({ url: 'https://x.supabase.co', chave: 'k', createClient: f.createClient });
+  r.authTemporario();
+  // Nunca grava nem lê a sessão guardada ('ponto-sessao') nem a renova sozinho.
+  expect(f.log.at(-1)).toEqual(['createClient', 'https://x.supabase.co', 'k',
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: 'implicit' } }]);
+});

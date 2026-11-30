@@ -2,7 +2,7 @@
 // O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], opcoes: null });
+const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -28,32 +28,42 @@ function consulta(auth) {
   };
   return q;
 }
-// Sessão nova de uma conta (como o servidor a dá ao entrar, registar ou abrir uma ligação de email).
-function sessaoDe(id, email) {
-  const session = { access_token: 'falso', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, email } };
-  localStorage.setItem(CHAVE, JSON.stringify(session));
-  return session;
-}
 const erroApi = (message, code, status) => Object.assign(new Error(message), { name: 'AuthApiError', code, status });
+// persistSession: false (cliente temporário da app para verificar ligações): a sessão fica só em
+// memória e nunca toca no localStorage.
 export function createClient(url, chave, opcoes) {
-  chamadas.opcoes = opcoes ?? null;
+  const emMemoria = opcoes?.auth?.persistSession === false;
+  if (!emMemoria) chamadas.opcoes = opcoes ?? null;
+  let memoria = null;
+  const store = {
+    getItem: (k) => (emMemoria ? memoria : localStorage.getItem(k)),
+    setItem: (k, v) => { if (emMemoria) memoria = v; else localStorage.setItem(k, v); },
+    removeItem: (k) => { if (emMemoria) memoria = null; else localStorage.removeItem(k); },
+  };
+  // Sessão nova de uma conta (como o servidor a dá ao entrar, registar ou abrir uma ligação de email).
+  // O access_token diz de quem é (como o 'sub' de um JWT): 'tok-<id>'.
+  function sessaoDe(id, email) {
+    const session = { access_token: 'tok-' + id, refresh_token: 'r-' + id, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, email } };
+    store.setItem(CHAVE, JSON.stringify(session));
+    return session;
+  }
   const auth = {
     // Sessão com expires_at no passado: renova-se como o supabase-js. Sem rede, devolve
     // session: null com um AuthRetryableFetchError e não apaga a sessão guardada.
     // localStorage 'falso-refresh' = 'recusa': o servidor recusa a renovação e a sessão é apagada.
     async getSession() {
-      const s = JSON.parse(localStorage.getItem(CHAVE) ?? 'null');
+      const s = JSON.parse(store.getItem(CHAVE) ?? 'null');
       if (!s) return { data: { session: null }, error: null };
       if (!s.expires_at || s.expires_at * 1000 > Date.now()) return { data: { session: s }, error: null };
       if (semRede()) return { data: { session: null }, error: erroDeRede() };
       if (localStorage.getItem('falso-refresh') === 'recusa') {
-        localStorage.removeItem(CHAVE);
+        store.removeItem(CHAVE);
         const erro = Object.assign(new Error('Invalid Refresh Token: Refresh Token Not Found'), { name: 'AuthApiError', status: 400, code: 'refresh_token_not_found' });
         return { data: { session: null }, error: erro };
       }
       chamadas.renovar++;
       const nova = { ...s, access_token: 'falso-renovado', expires_at: Math.floor(Date.now() / 1000) + 3600 };
-      localStorage.setItem(CHAVE, JSON.stringify(nova));
+      store.setItem(CHAVE, JSON.stringify(nova));
       return { data: { session: nova }, error: null };
     },
     // 'certa' entra; 'sem-rede' simula falha de rede; 'muitas' simula limite de pedidos;
@@ -65,7 +75,7 @@ export function createClient(url, chave, opcoes) {
       if (args.password === 'muitas') return { data: {}, error: { message: 'Request rate limit reached', status: 429 } };
       if (args.password !== 'certa') return { data: {}, error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 } };
       const session = { access_token: 'falso', user: { id: args.email === 'outra@exemplo.pt' ? 'v' : 'u', email: args.email } };
-      localStorage.setItem(CHAVE, JSON.stringify(session));
+      store.setItem(CHAVE, JSON.stringify(session));
       return { data: { session }, error: null };
     },
     // Criar conta. Por omissão o servidor pede confirmação por email (sem sessão);
@@ -97,7 +107,7 @@ export function createClient(url, chave, opcoes) {
     async updateUser(atributos) {
       chamadas.novaSenha.push(atributos);
       if (semRede()) return { data: { user: null }, error: erroDeRede() };
-      const s = JSON.parse(localStorage.getItem(CHAVE) ?? 'null');
+      const s = JSON.parse(store.getItem(CHAVE) ?? 'null');
       if (!s) return { data: { user: null }, error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError', status: 400 }) };
       if (atributos.password === 'mesma-senha') return { data: { user: null }, error: erroApi('New password should be different from the old password.', 'same_password', 422) };
       if (atributos.password === 'fraca1234') return { data: { user: null }, error: erroApi('Password is known to be weak and easy to guess, please choose a different one.', 'weak_password', 422) };
@@ -115,13 +125,19 @@ export function createClient(url, chave, opcoes) {
       const session = sessaoDe(id, id + '@exemplo.pt');
       return { data: { session, user: session.user }, error: null };
     },
-    // ?code= (PKCE): este aparelho não tem o código de verificação, por isso falha sempre.
-    async exchangeCodeForSession(code) {
-      chamadas.ligacoes.push({ code });
-      if (semRede()) return { data: { session: null }, error: erroDeRede() };
-      return { data: { session: null }, error: erroApi('invalid request: both auth code and code verifier should be non-empty', 'validation_failed', 400) };
+    // Ligação com token_hash (#token_hash=hash-<id>&type=…): verifyOtp entra como <id>.
+    // 'hash-usado' já foi usado ou expirou.
+    async verifyOtp(args) {
+      chamadas.verificacoes.push(args);
+      if (semRede()) return { data: { session: null, user: null }, error: erroDeRede() };
+      if (!/^hash-/.test(args.token_hash ?? '') || args.token_hash === 'hash-usado') {
+        return { data: { session: null, user: null }, error: erroApi('Email link is invalid or has expired', 'otp_expired', 403) };
+      }
+      const id = args.token_hash.slice(5);
+      const session = sessaoDe(id, id + '@exemplo.pt');
+      return { data: { session, user: session.user }, error: null };
     },
-    async signOut() { localStorage.removeItem(CHAVE); return { error: null }; },
+    async signOut() { store.removeItem(CHAVE); return { error: null }; },
     onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
   };
   return { auth, from: () => consulta(auth), storage: { from: () => ({}) } };
@@ -196,4 +212,6 @@ export async function semConfirmacao(page) {
 }
 
 // Fragmento de uma ligação de email do Supabase (fluxo implícito).
+// Ligação com token_hash (modelos de e-mail do docs/instalar.md).
+export const ligacaoHash = (tipo, id = 'w') => `#token_hash=hash-${id}&type=${tipo}`;
 export const ligacaoEmail = (tipo, id = 'w') => `#access_token=tok-${id}&expires_at=9999999999&expires_in=3600&refresh_token=r-${id}&token_type=bearer&type=${tipo}`;

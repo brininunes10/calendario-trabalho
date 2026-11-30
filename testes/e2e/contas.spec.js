@@ -1,10 +1,11 @@
 // Contas para várias pessoas (spec 7.1): criar conta, recuperar a palavra-passe, ligações de email
 // e mudar a palavra-passe nas Definições. O Supabase é o falso de apoio.js.
 import { test, expect } from '@playwright/test';
-import { semRede, comConfig, comSessao, comServidorPendurado, semConfirmacao, ligacaoEmail, tamanhosDosCampos, configB64, CONFIG } from './apoio.js';
+import { semRede, comConfig, comSessao, semConfirmacao, ligacaoEmail, ligacaoHash, tamanhosDosCampos, configB64, CONFIG } from './apoio.js';
 
 const MES = { level: 1, name: 'Novembro 2026' };
 const falso = (page) => page.evaluate(() => globalThis.__supabaseFalso);
+const dono = (page) => page.evaluate(() => localStorage.getItem('ponto-dono')).catch(() => null); // pode estar a recarregar
 const fila = (page) => page.evaluate(async () => (await import('/src/app.js')).estado.local.fila());
 const ler = (page, tabela) => page.evaluate(async (t) => (await import('/src/app.js')).estado.local.ler(t), tabela);
 const marcarFerias = (page, data) => page.evaluate(async (d) => {
@@ -88,7 +89,7 @@ test('criar conta com confirmação por e-mail: avisa para abrir a ligação', a
   await abrirCriarConta(page, '/?hoje=2026-11-27#qualquer');
   await criarConta(page, 'nova@exemplo.pt');
   await expect(page.getByRole('heading', { level: 1, name: 'Veja o seu e-mail' })).toBeVisible();
-  await expect(page.getByText('Enviámos um e-mail para nova@exemplo.pt. Abra a ligação para confirmar a conta e depois entre aqui.')).toBeVisible();
+  await expect(page.getByText('Enviámos um e-mail para nova@exemplo.pt. Abra a ligação para confirmar a conta e depois entre aqui. Se não chegar nenhum e-mail, talvez já tenha conta: entre ou recupere a palavra-passe.')).toBeVisible();
   const [pedido] = (await falso(page)).registos;
   // A ligação do e-mail volta à app: endereço base, sem ?hoje nem #.
   expect(pedido).toEqual({ email: 'nova@exemplo.pt', password: 'uma-senha-boa', options: { emailRedirectTo: 'http://localhost:4173/' } });
@@ -109,7 +110,6 @@ test('criar conta: erros do servidor em português', async ({ page }) => {
   await abrirCriarConta(page);
   const casos = [
     ['existe@exemplo.pt', 'uma-senha-boa', 'Já existe uma conta com este e-mail. Entre ou recupere a palavra-passe.'],
-    ['escondida@exemplo.pt', 'uma-senha-boa', 'Já existe uma conta com este e-mail. Entre ou recupere a palavra-passe.'],
     ['nova@exemplo.pt', 'fraca1234', 'Esta palavra-passe é fácil de adivinhar. Escolha outra, mais longa.'],
     ['muitos@exemplo.pt', 'uma-senha-boa', 'Demasiados pedidos seguidos. Espere uns minutos e tente outra vez.'],
     ['sem-rede@exemplo.pt', 'uma-senha-boa', 'Sem ligação. Tente outra vez quando tiver rede.'],
@@ -120,6 +120,15 @@ test('criar conta: erros do servidor em português', async ({ page }) => {
     await expect(page.getByRole('alert')).toHaveText(texto);
     await expect(page.getByRole('button', { name: 'Criar conta' })).toBeEnabled();
   }
+});
+
+test('criar conta com um e-mail já registado (confirmação ligada): a mesma resposta de um registo novo', async ({ page }) => {
+  // O Supabase disfarça a resposta (identities: []) para não dizer quem tem conta; a app também não diz.
+  await abrirCriarConta(page);
+  await criarConta(page, 'escondida@exemplo.pt');
+  await expect(page.getByRole('heading', { level: 1, name: 'Veja o seu e-mail' })).toBeVisible();
+  await expect(page.getByText('Enviámos um e-mail para escondida@exemplo.pt. Abra a ligação para confirmar a conta e depois entre aqui. Se não chegar nenhum e-mail, talvez já tenha conta: entre ou recupere a palavra-passe.')).toBeVisible();
+  await expect(page.getByText('Já existe uma conta')).toHaveCount(0);
 });
 
 test('esqueci-me da palavra-passe: resposta sempre igual; rede e limite avisam', async ({ page }) => {
@@ -158,7 +167,7 @@ test('ligação de recuperação: Nova palavra-passe e depois a app, sem tokens 
   await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery')}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Nova palavra-passe' })).toBeVisible();
   expect(page.url()).toBe('http://localhost:4173/?hoje=2026-11-27');
-  expect((await falso(page)).ligacoes).toEqual([{ access_token: 'tok-w', refresh_token: 'r-w' }]);
+  expect((await falso(page)).ligacoes[0]).toEqual({ access_token: 'tok-w', refresh_token: 'r-w' });
   await expect(page.getByText('w@exemplo.pt')).toBeVisible();
   const nova = page.getByLabel('Nova palavra-passe');
   await expect(nova).toHaveAttribute('autocomplete', 'new-password');
@@ -232,13 +241,6 @@ test('ligação expirada ou de recuperação já usada: explica e pede outra', a
   await expect(page.getByRole('alert')).toHaveText('A ligação para mudar a palavra-passe expirou ou já foi usada. Peça outra em «Esqueci-me da palavra-passe».');
 });
 
-test('?code= (outro fluxo): sai da barra de endereço e explica', async ({ page }) => {
-  await comConfig(page);
-  await page.goto('/?hoje=2026-11-27&code=abc');
-  await expect(page.getByRole('status').filter({ hasText: 'Se abriu a ligação de confirmação' })).toBeVisible();
-  expect(page.url()).toBe('http://localhost:4173/?hoje=2026-11-27');
-});
-
 test('ligação de e-mail num aparelho ainda sem ligação ao Supabase: pede a ligação e continua depois', async ({ page }) => {
   await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery')}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
@@ -256,39 +258,180 @@ test('ligação de e-mail sem configuração: escrever o endereço e a chave tam
   await page.getByLabel('Chave').fill(CONFIG.chave);
   await page.getByRole('button', { name: 'Ligar' }).click();
   await expect(page.getByText('Conta confirmada.')).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('ponto-ligacao'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('ponto-ligacao'))).toBeNull();
 });
 
-test('aparelho partilhado: criar conta ou abrir uma ligação de outra conta apaga a cópia local da anterior', async ({ page }) => {
+test('a ligação à espera fica só neste separador (sessionStorage), nunca no localStorage', async ({ page, context }) => {
+  await page.goto(`/${ligacaoEmail('recovery')}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tok-w');
+  expect(await page.evaluate(() => sessionStorage.getItem('ponto-ligacao'))).toContain('tok-w');
+  // Outro separador (ou o mesmo navegador depois de fechar este) não a vê.
+  const outra = await context.newPage();
+  await semRede(outra);
+  await outra.goto('/');
+  await expect(outra.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
+  await expect(outra.getByText('Para continuar com a ligação do e-mail')).toHaveCount(0);
+});
+
+test('ligação com token_hash: só é usada depois de carregar em Continuar (verificadores de e-mail não a gastam)', async ({ page }) => {
+  await comConfig(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoHash('recovery', 'w')}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Mudar a palavra-passe' })).toBeVisible();
+  expect(page.url()).toBe('http://localhost:4173/?hoje=2026-11-27');
+  expect((await falso(page)).verificacoes).toEqual([]);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nova palavra-passe' })).toBeVisible();
+  expect((await falso(page)).verificacoes).toEqual([{ token_hash: 'hash-w', type: 'recovery' }]);
+  await page.getByLabel('Nova palavra-passe').fill('uma-senha-nova');
+  await confirmar(page).fill('uma-senha-nova');
+  await page.getByRole('button', { name: 'Guardar palavra-passe' }).click();
+  await expect(page.getByText('Palavra-passe alterada.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('w');
+});
+
+test('ligação de confirmação com token_hash: Continuar entra na app; já usada explica', async ({ page }) => {
+  await comConfig(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoHash('email', 'n')}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirmar a conta' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await expect(page.getByText('Conta confirmada.')).toBeVisible();
+  await page.goto(`/?hoje=2026-11-27${ligacaoHash('email', 'usado')}`);
+  await page.getByRole('button', { name: 'Continuar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  // Com sessão aberta, o erro aparece na app.
+  await expect(page.getByText('A ligação do e-mail expirou ou já foi usada. Peça outra.')).toBeVisible();
+});
+
+test('aparelho partilhado: criar conta com outra conta apaga a cópia local da anterior', async ({ page }) => {
   await comConfig(page);
   await comSessao(page);
-  await comServidorPendurado(page); // a alteração fica na fila
   await semConfirmacao(page);
   await page.goto('/?hoje=2026-11-27');
   await expect(page.getByRole('heading', MES)).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('falso-pendurado', '1')); // a alteração fica na fila
   await marcarFerias(page, '2026-11-24');
   expect(await fila(page)).toHaveLength(1);
-
-  // Outra pessoa cria conta no mesmo aparelho (sessão anterior perdida).
-  await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
-  await page.reload();
+  // Outra pessoa cria conta no mesmo aparelho (sessão anterior perdida, como em Entrar com outra conta).
+  await page.evaluate(() => { localStorage.removeItem('ponto-sessao'); localStorage.removeItem('falso-pendurado'); });
+  // A app também recarrega sozinha (a sessão deixou de ser da dona da cópia local).
+  await page.reload().catch(() => {});
   await page.getByRole('button', { name: 'Criar conta' }).click();
   await criarConta(page, 'nova@exemplo.pt');
   await expect(page.getByRole('heading', MES)).toBeVisible();
   expect(await fila(page)).toEqual([]);
   expect(await ler(page, 'dias')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('n');
+});
 
-  // Uma terceira abre uma ligação de recuperação com a sessão da segunda ainda aberta.
-  await marcarFerias(page, '2026-11-25');
+// A pessoa com sessão aberta (u) tem uma alteração por enviar; abre-se a ligação de outra conta (w).
+async function sessaoComPendente(page) {
+  await comConfig(page);
+  await comSessao(page, { email: 'atual@exemplo.pt' });
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('falso-pendurado', '1'));
+  await marcarFerias(page, '2026-11-24');
+  expect(await fila(page)).toHaveLength(1);
+}
+// O servidor volta a responder (para a fila poder ser enviada).
+const servidorResponde = (page) => page.evaluate(() => localStorage.removeItem('falso-pendurado'));
+const OUTRA_CONTA = { level: 1, name: 'Esta ligação é de outra conta' };
+
+test('ligação de outra conta com sessão aberta: pergunta; Cancelar mantém a conta e a fila', async ({ page }) => {
+  await sessaoComPendente(page);
   await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'w')}`);
+  await expect(page.getByRole('heading', OUTRA_CONTA)).toBeVisible();
+  await expect(page.getByText('w@exemplo.pt')).toBeVisible();
+  await expect(page.getByText('atual@exemplo.pt')).toBeVisible();
+  await expect(page.getByText('Há 1 alteração por enviar da conta atual.')).toBeVisible();
+  // Nada mudou antes de a pessoa escolher.
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('u');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await expect(page.getByText('A ligação do e-mail não foi usada.')).toBeVisible();
+  expect(await fila(page)).toHaveLength(1);
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('u');
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('u');
+  expect(await page.evaluate(() => localStorage.getItem('ponto-nova-senha'))).toBeNull();
+});
+
+test('ligação de outra conta: "Enviar e mudar de conta" envia primeiro; se falhar, só muda com confirmação', async ({ page }) => {
+  await sessaoComPendente(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'w')}`);
+  await expect(page.getByText('Há 1 alteração por enviar da conta atual.')).toBeVisible();
+  await servidorResponde(page);
+  await page.evaluate(() => localStorage.setItem('falso-select-erro', JSON.stringify({ message: 'erro do servidor', code: '500', status: 500 })));
+  await page.getByRole('button', { name: 'Enviar e mudar de conta' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Não foi possível enviar 1 alteração. Se mudar de conta agora, perde-se.');
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('u');
+  await page.getByRole('button', { name: 'Mudar e perder as alterações' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nova palavra-passe' })).toBeVisible();
   await page.getByLabel('Nova palavra-passe').fill('uma-senha-nova');
   await confirmar(page).fill('uma-senha-nova');
   await page.getByRole('button', { name: 'Guardar palavra-passe' }).click();
   await expect(page.getByRole('heading', MES)).toBeVisible();
   expect(await fila(page)).toEqual([]);
-  expect(await ler(page, 'dias')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('w');
+});
+
+test('ligação de outra conta: com o envio a funcionar, envia a fila e muda', async ({ page }) => {
+  await sessaoComPendente(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoEmail('signup', 'w')}`);
+  await expect(page.getByText('Há 1 alteração por enviar da conta atual.')).toBeVisible();
+  await servidorResponde(page);
+  await page.getByRole('button', { name: 'Enviar e mudar de conta' }).click();
+  await expect(page.getByText('Conta confirmada.')).toBeVisible();
+  expect(await fila(page)).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('w');
+});
+
+test('ligação da mesma conta com sessão aberta: não pergunta e a fila fica', async ({ page }) => {
+  await sessaoComPendente(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'u')}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Nova palavra-passe' })).toBeVisible();
+  await page.getByLabel('Nova palavra-passe').fill('uma-senha-nova');
+  await confirmar(page).fill('uma-senha-nova');
+  await page.getByRole('button', { name: 'Guardar palavra-passe' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(await fila(page)).toHaveLength(1);
+});
+
+test('ligação já usada com sessão aberta: a sessão atual não se perde', async ({ page }) => {
+  await sessaoComPendente(page);
+  await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'usado')}`);
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('u');
+  expect(await fila(page)).toHaveLength(1);
+});
+
+test('outro separador muda de conta: este para de sincronizar e recarrega na conta certa', async ({ page, context }) => {
+  await sessaoComPendente(page);
+  const outro = await context.newPage();
+  await semRede(outro);
+  await outro.goto('/?demo&hoje=2026-11-27');
+  // O outro separador grava a sessão de outra conta (como o setSession de uma ligação).
+  await outro.evaluate(() => localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'v', email: 'v@exemplo.pt' } })));
+  await expect.poll(() => dono(page)).toBe('v');
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(await fila(page)).toEqual([]);
+  // Terminar a sessão noutro separador leva este a Entrar.
+  await outro.evaluate(() => localStorage.removeItem('ponto-sessao'));
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+});
+
+test('sincronizar com uma sessão de outra conta não envia nada (recarrega)', async ({ page }) => {
+  await sessaoComPendente(page);
+  const r = await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    // Sem evento (mesmo separador): a sessão muda por baixo e a app pede para sincronizar.
+    localStorage.setItem('ponto-sessao', JSON.stringify({ ...JSON.parse(localStorage.getItem('ponto-sessao')), user: { id: 'v' } }));
+    estado.sync.sincronizar = async () => { throw new Error('não devia sincronizar'); };
+    return estado.sincronizar().then(() => 'ok', (e) => e.message);
+  }).catch(() => 'ok'); // a página recarrega a meio
+  expect(r).toBe('ok');
+  await expect.poll(() => dono(page)).toBe('v');
 });
 
 test.describe('Definições → Conta', () => {
