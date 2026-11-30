@@ -153,4 +153,4 @@ Modo escuro
 
 ## 10. iPhone e PWA
 
-`viewport-fit=cover`, `env(safe-area-inset-*)`, `100dvh`, `-webkit-tap-highlight-color: transparent`, `touch-action: manipulation` nos botões, `hover` só em `(hover:hover) and (pointer:fine)`, manifest e ícone "Calendário".
+`viewport-fit=cover`, `env(safe-area-inset-*)`, `100dvh`, `-webkit-tap-highlight-color: transparent`, `touch-action: manipulation` nos botões, `hover` só em `(hover:hover) and (pointer:fine)`, manifest e ícone "Calendário": fundo `--accent` (#1F5FD1) com a grelha do mês em branco translúcido, o dia de hoje em branco e o ponto de nota (dentro da zona segura dos ícones "maskable").
