@@ -82,9 +82,11 @@ Qualquer tipo pode ser posto em qualquer dia (ex.: licença num feriado; trabalh
 `falta` = ausência sem subsídio (não existiu no Excel; fica disponível).
 
 ### 5.2 Feriados (calculados para qualquer ano)
-1/1, Sexta-feira Santa (Páscoa − 2), Páscoa (domingo), 25/4, 1/5, Corpo de Deus (Páscoa + 60), 10/6, **24/6 (São João, Porto)**,
+1/1, Sexta-feira Santa (Páscoa − 2), Páscoa (domingo), 25/4, 1/5, Corpo de Deus (Páscoa + 60), 10/6,
 15/8, 5/10, 1/11, 1/12, 8/12, 25/12. **Carnaval** (Páscoa − 47) como "tolerância", ligado por omissão e desligável por ano.
-Teste: em 2026 dá os 15 dias de feriado marcados no Excel.
+**Feriado municipal** (decisão de 30/11/2026): o do concelho escolhido para o ano (`anos.concelho`), a partir da lista dos 308 concelhos
+em `src/logica/concelhos.js` (dia fixo, ligado à Páscoa ou "primeira segunda-feira a partir de…"). Sem concelho, não há feriado municipal.
+Teste: em 2026, com o concelho Porto (24/6, São João), dá os 15 dias de feriado marcados no Excel.
 
 ### 5.3 Totais
 - **Dias trabalhados** (mês/ano) = dias com tipo efetivo `trabalho`. Mostrados como "até hoje" e "previsto" (o mês/ano inteiro).
@@ -114,8 +116,8 @@ inventado com o mesmo formato (dias de trabalho, férias, licença, um período 
 
 Todas as tabelas têm `user_id` e regras de acesso (RLS) "só o próprio".
 
-- **`anos`**: `ano`, `inicio` (data), `dias_ferias`, `ferias_transitadas`, `valor_diario_cent`, `carnaval` (bool). Editável.
-  Um ano sem linha é criado ao ser aberto pela primeira vez: início 1/1, 22 dias de férias, valor diário e Carnaval copiados do ano anterior,
+- **`anos`**: `ano`, `inicio` (data), `dias_ferias`, `ferias_transitadas`, `valor_diario_cent`, `carnaval` (bool), `concelho` (texto, opcional). Editável.
+  Um ano sem linha é criado ao ser aberto pela primeira vez: início 1/1, 22 dias de férias, valor diário, Carnaval e concelho copiados do ano anterior,
   transitadas = por gozar do ano anterior.
 - **`licencas`**: `id`, `inicio`, `fim`, `descricao`, `atualizado_em`. Editável. Comprovativo em `anexos`.
 - **`pagamentos`** (pagamentos à parte): `id`, `data`, `descricao`, `dias`, `valor_cent`, `licenca_id` opcional, `atualizado_em`.
@@ -185,7 +187,7 @@ Navegação: barra inferior no iPhone (Mês · Ano · Notas · Definições), ba
 - **Notas**: pesquisa por texto, filtros por mês, pessoa e tipo, "mostrar arquivadas"; exportar **CSV** (UTF-8 com BOM, separador `;`,
   para abrir no Excel português) e **PDF** (página de impressão do browser com cabeçalho do período e filtros; opção de incluir o histórico
   completo e a comparação com o recibo; os anexos aparecem como lista com nome e data).
-- **Definições**: ligação ao Supabase e sessão; por ano: data de início, dias de férias, férias transitadas, valor diário, Carnaval;
+- **Definições**: ligação ao Supabase e sessão; por ano: data de início, dias de férias, férias transitadas, valor diário, concelho (feriado municipal), Carnaval;
   **Licenças** (períodos oficiais com comprovativo) e **Pagamentos à parte**; "Importar Excel".
 - Resumo do mês/ano: quando houver, linha "N dias trabalhados durante a licença · pagos à parte: M".
 

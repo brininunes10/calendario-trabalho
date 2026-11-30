@@ -8,6 +8,8 @@ A app está em **https://calendario.mealheiroapp.pt/**. O endereço antigo do Gi
 
 Siga o guia [docs/instalar.md](docs/instalar.md): criar o projeto no Supabase, publicar a app e ligar cada aparelho.
 
+Os feriados nacionais são calculados para qualquer ano. O feriado municipal depende do concelho onde se trabalha: escolha-o em **Definições** → **Ano** → **Concelho (feriado municipal)**. A lista tem os 308 concelhos, com o feriado de cada um; o ano seguinte fica com o mesmo concelho. Sem concelho, não se conta feriado municipal.
+
 Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na app (com confirmação por e-mail), pode recuperar a palavra-passe se a esquecer e mudá-la nas Definições. Cada conta só vê os seus dados. Num aparelho partilhado, ao entrar com outra conta, a cópia local da anterior é apagada.
 
 ## Privacidade
