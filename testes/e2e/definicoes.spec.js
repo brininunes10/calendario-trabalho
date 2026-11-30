@@ -91,8 +91,8 @@ test('por ano: início, férias, transitadas, valor diário ("6" e "6,00") e Car
   await valor.fill('6');
   await s.getByRole('button', { name: 'Guardar' }).click();
   await expect(s.locator('[role="status"]')).toHaveText('Guardado.');
-  a = (await ler(page, 'anos')).find((x) => x.ano === 2026);
-  expect(a.valor_diario_cent).toBe(600);
+  // O aviso "Guardado." pode ainda ser o do primeiro guardar: esperar pela gravação nova.
+  await expect.poll(async () => (await ler(page, 'anos')).find((x) => x.ano === 2026).valor_diario_cent).toBe(600);
   await expect(valor).toHaveValue('6,00');
 
   // Valores que não servem: aviso e nada gravado.
@@ -108,6 +108,43 @@ test('por ano: início, férias, transitadas, valor diário ("6" e "6,00") e Car
   // O Ano mostra logo o direito novo (21 + 2 transitadas).
   await page.locator('a[data-secao="ano"]:visible').click();
   await expect(page.locator('.ferias-linha').filter({ hasText: 'Direito' })).toContainText('23');
+});
+
+test('por ano: um redesenho em segundo plano não apaga o que se está a escrever', async ({ page }) => {
+  await abrir(page);
+  const s = secaoAno(page);
+  const valor = s.getByLabel('Valor diário');
+  // Uma gravação de outro ano avisa os ecrãs (aoMudar), como faz a sincronização em segundo plano.
+  const mudar = (n) => page.evaluate(async (n) => {
+    const { estado } = await import('/src/app.js');
+    await estado.sync.aplicar({ tabela: 'anos', tipo: 'upsert', linha: { ano: 2024, inicio: '2024-01-01', dias_ferias: 20 + n, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true } });
+  }, n);
+  const noFormulario = () => page.evaluate(() => document.querySelector('.def-ano-form').dataset.ano);
+
+  // Campo em edição (selecionado para substituir), ainda sem alterações: o redesenho não lhe
+  // mexe, e o que se escreve a seguir substitui o valor em vez de se misturar com ele.
+  await valor.click();
+  await valor.press('ControlOrMeta+a');
+  await mudar(1);
+  await page.waitForTimeout(150);
+  await expect(valor).toBeFocused();
+  await page.keyboard.type('6');
+  await expect(valor).toHaveValue('6');
+
+  // Com alterações por guardar, mesmo que o foco saia, o valor escrito sobrevive e é o que se grava.
+  await valor.fill('6,5');
+  await mudar(2);
+  await page.waitForTimeout(150);
+  await expect(valor).toHaveValue('6,5');
+  await s.getByLabel('Dias de férias').focus();
+  await mudar(3);
+  await page.waitForTimeout(150);
+  await expect(valor).toHaveValue('6,5');
+  await s.getByRole('button', { name: 'Guardar' }).click();
+  await expect.poll(async () => (await ler(page, 'anos')).find((x) => x.ano === 2026)?.valor_diario_cent).toBe(650);
+  expect(await noFormulario()).toBe('2026');
+  // Guardado e sem foco nos campos: o redesenho volta a normalizar o valor.
+  await expect(valor).toHaveValue('6,50');
 });
 
 test('ano futuro (2027 visto em 2026): proposta calculada na hora, sem gravar', async ({ page }) => {

@@ -119,6 +119,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
     queueMicrotask(() => { agendado = false; desenhar(); });
   };
   const parar = estado.sync.aoMudar(agendar);
+  formAno.addEventListener('focusout', () => setTimeout(() => { if (!formAno.contains(document.activeElement)) agendar(); }, 0));
   estado.leitura?.then(agendar);
 
   async function desenhar() {
@@ -126,7 +127,10 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
     const [ctx, anexos] = await Promise.all([estado.ctx(), estado.local.ler('anexos')]);
     if (minha !== vez || !el.contains(raiz)) return;
     raiz.querySelector('#def-ano-titulo').textContent = `Ano de ${ano}`;
-    if (!estadoAno.sujo || formAno.dataset.ano !== String(ano)) desenharAno(formAno, ano, ctx, estadoAno, estado.hoje());
+    // Nunca por cima do que a pessoa está a escrever: com alterações por guardar ou um campo em
+    // edição, o formulário fica como está e é redesenhado quando o foco sair (focusout).
+    const aEditar = formAno.contains(document.activeElement) && document.activeElement.matches('input, select, textarea');
+    if (formAno.dataset.ano !== String(ano) || !(estadoAno.sujo || aEditar)) desenharAno(formAno, ano, ctx, estadoAno, estado.hoje());
     desenharLicencas(raiz.querySelector('.lista-licencas'), ctx.licencas, anexos);
     desenharPagamentos(raiz.querySelector('.lista-pagamentos'), ctx.pagamentos, ctx.licencas, anexos);
     raiz.dataset.pronta = estado.lido ? 'sim' : 'não';
