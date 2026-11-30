@@ -51,7 +51,8 @@ test('três modos no ecrã de entrada, cada um com o seu formulário, e com o te
   await expect(senha(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(confirmar(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(senha(page)).toHaveAttribute('minlength', '8');
-  await expect(page.getByText('Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Pode exportar ou apagar a sua conta nas Definições.')).toBeVisible();
+  await expect(page.getByText('Os seus dados ficam guardados na UE e não são partilhados. Pode exportar ou apagar a conta nas Definições.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Aviso de privacidade' })).toHaveAttribute('href', 'privacidade.html');
   for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
   // Mostrar mostra as duas.
   await page.getByRole('button', { name: 'Mostrar palavra-passe' }).click();

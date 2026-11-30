@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test';
+import { semRede } from './apoio.js';
+
+test.beforeEach(async ({ page }) => {
+  await semRede(page);
+});
+
+test('aviso de privacidade: conteúdo, contacto e regresso à app', async ({ page }) => {
+  await page.goto('/privacidade.html');
+  await expect(page).toHaveTitle('Privacidade · Calendário');
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacidade' })).toBeVisible();
+  for (const titulo of ['Quem gere os dados', 'O que fica guardado', 'Para que servem', 'Onde ficam',
+    'Quem os pode ver', 'Por quanto tempo', 'Os seus direitos']) {
+    await expect(page.getByRole('heading', { level: 2, name: titulo })).toBeVisible();
+  }
+  await expect(page.getByRole('link', { name: 'suporte@mealheiroapp.pt' }).first())
+    .toHaveAttribute('href', 'mailto:suporte@mealheiroapp.pt');
+  await expect(page.getByText('Irlanda')).toBeVisible();
+  // Nada sai para o lado no telemóvel.
+  const larguras = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
+  expect(larguras[0]).toBeLessThanOrEqual(larguras[1]);
+  await page.getByRole('link', { name: 'Voltar ao Calendário' }).click();
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test('aviso de privacidade: as imagens carregam', async ({ page }) => {
+  await page.goto('/privacidade.html');
+  await expect(page.locator('img[src="icones/icone.svg"]')).toHaveJSProperty('complete', true);
+  const naoCarregadas = await page.evaluate(() => [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src));
+  expect(naoCarregadas).toEqual([]);
+});

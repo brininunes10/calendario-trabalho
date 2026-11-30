@@ -224,7 +224,7 @@ const MODOS = {
     explica: `Escreva o seu e-mail e escolha uma ${PP}.`,
     corpo: () => `${CAMPO_EMAIL('criar-email')}
       ${camposSenhaNova('criar')}
-      <p class="privacidade">Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Pode exportar ou apagar a sua conta nas Definições.</p>
+      <p class="privacidade">Os seus dados ficam guardados na UE e não são partilhados. Pode exportar ou apagar a conta nas Definições. <a href="privacidade.html">Aviso de privacidade</a></p>
       <button class="botao" type="submit">Criar conta</button>`,
     rodape: '<p class="trocar">Já tem conta? <button class="ligacao" type="button" data-modo="entrar">Entrar</button></p>',
   },

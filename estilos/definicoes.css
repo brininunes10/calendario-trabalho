@@ -122,3 +122,4 @@
 .definicoes .campo input:not([type="file"]):not([type="checkbox"]),
 .def-form .campo input:not([type="file"]) { height: 48px; }
 .def-grelha, .def-par { align-items: start; }
+.def-privacidade, .def-comentarios { display: flex; width: fit-content; }

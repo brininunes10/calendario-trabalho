@@ -954,6 +954,7 @@ function montarSobre(caixa) {
   caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-sobre-titulo">Sobre</h2></div>
     ${atribuicaoMealheiro('mealheiro-sobre')}
     <dl class="def-dados"><div><dt>Versão</dt><dd class="def-versao"></dd></div></dl>
+    <a class="ligacao def-privacidade" href="privacidade.html">Privacidade</a>
     ${contacto ? '<a class="ligacao def-comentarios" href="">Comentários e sugestões</a>' : ''}`;
   caixa.querySelector('.def-versao').textContent = VERSAO_APP;
   const a = caixa.querySelector('.def-comentarios');

@@ -1,0 +1,51 @@
+/* Páginas de texto fora da app (privacidade.html). Usa os tokens de estilos/tokens.css. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg2); }
+body {
+  margin: 0;
+  font: 16px/1.55 var(--letra);
+  color: var(--ink);
+  background: linear-gradient(180deg, var(--bg1) 0%, var(--bg2) 100%) fixed;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+a { color: var(--accent); text-underline-offset: 2px; }
+.nb { white-space: nowrap; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.pag-topo, .pag-corpo, .pag-rodape { max-width: 680px; margin: 0 auto; padding: 0 var(--margem); }
+.pag-topo { padding-top: 12px; }
+.pag-voltar {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
+  font-weight: 500; font-size: 15px; text-decoration: none;
+}
+.pag-voltar img { border-radius: 7px; flex: none; }
+.pag-voltar:hover span { text-decoration: underline; }
+
+.pag-corpo { padding-bottom: 8px; }
+.pag-corpo h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.01em; margin: 20px 0 4px; text-wrap: balance; }
+.pag-data { color: var(--ink-2); font-size: 14px; margin: 0 0 20px; }
+.pag-corpo section {
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-cartao);
+  padding: 4px 18px 6px; margin: 0 0 12px;
+}
+.pag-corpo h2 { font-size: 18px; line-height: 1.3; margin: 14px 0 6px; }
+.pag-corpo p, .pag-corpo li { max-width: 62ch; text-wrap: pretty; }
+.pag-corpo p { margin: 0 0 12px; }
+.pag-corpo ul { margin: 0 0 12px; padding-left: 20px; }
+.pag-corpo li { margin: 0 0 8px; }
+.pag-corpo li::marker { color: var(--ink-2); }
+
+.pag-rodape { padding-top: 12px; padding-bottom: 28px; }
+.mealheiro {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  color: var(--ink-2); font-size: 13px; line-height: 18px; text-decoration: none;
+}
+.mealheiro img { width: 22px; height: 22px; flex: none; display: block; }
+.mealheiro:hover span { text-decoration: underline; }
+
+@media print {
+  body { background: #fff; color: #000; }
+  .pag-topo, .pag-rodape { display: none; }
+  .pag-corpo section { border: none; padding: 0; }
+}
