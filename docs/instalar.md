@@ -30,18 +30,147 @@ O que este passo cria:
 - notas, versões de notas e anexos só podem ser acrescentados, nunca alterados nem apagados;
 - uma pasta privada de ficheiros chamada `anexos`.
 
-## 3. Criar a conta de entrada
+## 3. Contas: registo com confirmação por e-mail
 
-O Ponto entra com email e palavra-passe. A app não tem registo: a conta cria-se uma só vez, no painel do Supabase.
+Qualquer pessoa com o endereço da app pode criar conta com e-mail e palavra-passe. Cada conta só vê os seus dados (as regras do passo 2 tratam disso). Quem gere o projeto Supabase consegue ver os dados de todas as contas no painel. A app diz isto no ecrã **Criar conta**.
 
-1. No menu da esquerda, abra **Authentication** e depois **Sign In / Providers**.
-2. Confirme que **Email** está ativo (deixe-o ativo).
-3. Abra **Authentication** → **Users**.
-4. Carregue em **Add user** e depois em **Create new user**.
-5. Escreva o seu email e uma palavra-passe forte.
-6. Marque **Auto Confirm User** (assim não é preciso confirmar por email).
-7. Carregue em **Create user**.
-8. Guarde a palavra-passe num gestor de palavras-passe (por exemplo, o das Palavras-passe do iPhone).
+### 3.1 Ligar os registos
+
+1. Abra **Authentication** → **Sign In / Providers**.
+2. Confirme que **Email** está ativo.
+3. Ligue **Allow new users to sign up**.
+4. Ligue **Confirm email**: a conta só fica ativa depois de a pessoa abrir a ligação que recebe por e-mail.
+5. Em **Minimum password length** (no mesmo sítio, dentro de **Email**, ou em **Authentication** → **Policies**, conforme a versão do painel), escreva `8`. A app também pede pelo menos 8 caracteres.
+6. Guarde.
+
+### 3.2 Endereço da app
+
+As ligações dos e-mails têm de voltar à app publicada (passo 6).
+
+1. Abra **Authentication** → **URL Configuration**.
+2. Em **Site URL**, escreva o endereço da app, por exemplo `https://<utilizador>.github.io/<repositório>/` (com a barra no fim).
+3. Em **Redirect URLs**, carregue em **Add URL** e acrescente o mesmo endereço.
+4. Guarde.
+
+### 3.3 Enviar e-mails (SMTP próprio)
+
+O envio de e-mails incluído no Supabase só chega aos membros da equipa do projeto e tem um limite muito baixo. Para as outras pessoas receberem a confirmação e a recuperação da palavra-passe, é preciso um serviço de SMTP.
+
+No Supabase, abra **Authentication** → **Emails** → **SMTP Settings**, ligue **Enable custom SMTP** e preencha:
+
+- **Sender email**: o endereço que aparece como remetente (tem de ser aceite pelo serviço escolhido);
+- **Sender name**: `Ponto`;
+- **Host**, **Port**, **Username** e **Password**: dependem do serviço (ver abaixo).
+
+Guarde. Depois, em **Authentication** → **Rate Limits**, veja quantos e-mails por hora o projeto pode enviar e ajuste se for preciso.
+
+**Opção A: Resend** (precisa de um domínio próprio)
+
+1. Crie uma conta em resend.com.
+2. Em **Domains**, acrescente o seu domínio e crie os registos DNS que o Resend indica. Espere até o domínio aparecer como verificado.
+3. Em **API Keys**, crie uma chave só para esta app, com a permissão **Sending access** (e, se quiser, limitada a esse domínio). Assim pode revogá-la sem mexer em mais nada.
+4. No Supabase:
+   - **Host**: `smtp.resend.com`
+   - **Port**: `465` (SSL) ou `587`
+   - **Username**: `resend`
+   - **Password**: a chave criada no ponto 3
+   - **Sender email**: um endereço do domínio verificado, por exemplo `ponto@<seu-domínio>`
+
+**Opção B: Brevo** (gratuito, sem domínio próprio)
+
+1. Crie uma conta em brevo.com.
+2. Em **Senders, Domains & Dedicated IPs** → **Senders**, acrescente o e-mail que vai ser o remetente e confirme-o com a ligação que recebe.
+3. Em **SMTP & API** → **SMTP**, copie o **Login** e gere uma **SMTP key**.
+4. No Supabase:
+   - **Host**: `smtp-relay.brevo.com`
+   - **Port**: `587`
+   - **Username**: o **Login** do Brevo
+   - **Password**: a **SMTP key**
+   - **Sender email**: o remetente confirmado no ponto 2
+
+**Opção C: Gmail** (conta Google)
+
+1. Na conta Google que vai enviar os e-mails, ligue a **Verificação em dois passos** (myaccount.google.com → **Segurança**). Sem ela não há palavras-passe de aplicação.
+2. Em myaccount.google.com → **Segurança** → **Palavras-passe de aplicações**, crie uma para o Supabase e copie os 16 caracteres.
+3. No Supabase:
+   - **Host**: `smtp.gmail.com`
+   - **Port**: `465`
+   - **Username**: o endereço Gmail completo
+   - **Password**: a palavra-passe de aplicação (não a palavra-passe normal da conta)
+   - **Sender email**: o mesmo endereço Gmail
+
+O Gmail tem limites diários de envio e mostra o endereço Gmail a quem recebe.
+
+Nunca escreva a chave nem a palavra-passe do SMTP neste repositório.
+
+### 3.4 Modelos de e-mail em português
+
+Em **Authentication** → **Emails** → **Templates**, abra cada modelo, substitua o assunto e o corpo pelos de baixo e guarde.
+
+**Confirm signup**
+
+Assunto:
+
+```text
+Confirme a sua conta no Ponto
+```
+
+Corpo:
+
+```html
+<h2>Confirme a sua conta</h2>
+<p>Olá,</p>
+<p>Recebemos um pedido para criar uma conta no Ponto com este e-mail. Para a confirmar, abra a ligação:</p>
+<p><a href="{{ .ConfirmationURL }}">Confirmar a conta</a></p>
+<p>Se não foi a pessoa que fez o pedido, ignore este e-mail: a conta não fica ativa.</p>
+```
+
+**Reset password**
+
+Assunto:
+
+```text
+Mudar a palavra-passe do Ponto
+```
+
+Corpo:
+
+```html
+<h2>Mudar a palavra-passe</h2>
+<p>Olá,</p>
+<p>Recebemos um pedido para mudar a palavra-passe da conta do Ponto com este e-mail. Para escolher uma nova, abra a ligação:</p>
+<p><a href="{{ .ConfirmationURL }}">Escolher uma palavra-passe nova</a></p>
+<p>A ligação só funciona uma vez e expira ao fim de algum tempo. Se não pediu a mudança, ignore este e-mail: a palavra-passe fica igual.</p>
+```
+
+### 3.5 A sua conta
+
+Depois de publicar a app (passo 6) e ligar o aparelho (passo 8), carregue em **Criar conta** no ecrã de entrada e confirme o e-mail. Também pode criar a conta no painel, em **Authentication** → **Users** → **Add user** → **Create new user**, com **Auto Confirm User** marcado.
+
+### 3.6 Apagar a conta de uma pessoa
+
+A app não tem botão para apagar a conta: a pessoa pede a quem gere o projeto.
+
+1. Abra **Authentication** → **Users**, encontre a conta pelo e-mail e copie o **User UID** (algo como `12345678-…`).
+2. Abra o **SQL Editor** e corra o seguinte, com o UID no lugar de `<id>`. Apaga os dados da pessoa em todas as tabelas (as regras da app impedem apagar notas e anexos, mas o SQL Editor tem permissão para isso):
+
+   ```sql
+   begin;
+   delete from public.anexos       where user_id = '<id>';
+   delete from public.nota_versoes where user_id = '<id>';
+   delete from public.notas        where user_id = '<id>';
+   delete from public.pagamentos   where user_id = '<id>';
+   delete from public.licencas     where user_id = '<id>';
+   delete from public.recibos      where user_id = '<id>';
+   delete from public.dias         where user_id = '<id>';
+   delete from public.anos         where user_id = '<id>';
+   commit;
+   ```
+
+3. Abra **Storage** → **anexos**, selecione a pasta com o nome `<id>` e apague-a (são os ficheiros anexados pela pessoa).
+4. Volte a **Authentication** → **Users**, abra o menu da conta (⋯) e escolha **Delete user**.
+
+Se apagar só o utilizador (ponto 4), as linhas e os ficheiros ficam nas tabelas e no Storage. Por isso, faça os pontos 2 e 3 primeiro.
 
 ## 4. Copiar o endereço e a chave pública
 
@@ -51,14 +180,11 @@ O Ponto entra com email e palavra-passe. A app não tem registo: a conta cria-se
 
 A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A chave `service_role` (ou **Secret key**, `sb_secret_…`) é secreta: nunca a copie para a app nem para o repositório.
 
-## 5. Fechar a porta a contas novas
+## 5. Ligação de configuração para outras pessoas
 
-Como a conta já existe, ninguém mais precisa de se registar.
+Cada pessoa precisa do endereço do projeto e da chave pública no seu aparelho. O mais simples é enviar-lhe a ligação de configuração (passo 8): o endereço da app seguido de `#config=…`. A chave pública pode ser partilhada com quem vai usar a app, mas não a ponha em sítios públicos.
 
-1. Abra **Authentication** → **Sign In / Providers** (ou **Settings**).
-2. Desligue **Allow new users to sign up**.
-3. Guarde.
-4. Deixe o fornecedor **Email** ativo: sem ele a sua conta deixa de entrar.
+Se alguém abrir a ligação de um e-mail (confirmar a conta ou mudar a palavra-passe) num navegador que ainda não tem a configuração, a app pede primeiro a ligação ao Supabase e continua a seguir, se for dentro de uma hora.
 
 ## 6. Publicar no GitHub Pages
 
@@ -88,11 +214,11 @@ Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
 1. Abra a app no navegador, no endereço do passo 6.
 2. No ecrã **Ligar ao Supabase**, cole o endereço e a chave pública do passo 4. Ficam guardados só neste aparelho.
    Em alternativa, abra uma ligação de configuração, que já traz os dois: o endereço da app seguido de `#config=…`. A app guarda os dados e tira-os logo da barra de endereço. Não partilhe essa ligação em sítios públicos.
-3. Escreva o email e a palavra-passe criados no passo 3 e carregue em **Entrar**.
+3. Entre com o e-mail e a palavra-passe ou, se ainda não tem conta, carregue em **Criar conta** e confirme o e-mail.
 4. Se o aparelho perguntar, aceite guardar a palavra-passe.
 5. No iPhone, abra a app no **Safari** e use **Partilhar** → **Adicionar ao ecrã principal**. A partir daí abre como uma app, também sem rede.
 
-Para mudar a palavra-passe, volte a **Authentication** → **Users** no Supabase, abra a conta e defina uma nova. A app não tem ecrã para isso.
+Para mudar a palavra-passe, abra **Definições** → **Conta** → **Mudar palavra-passe** (precisa de rede). Se a esqueceu, use **Esqueci-me da palavra-passe** no ecrã de entrada.
 
 ## 9. Depois de publicar: verificar uma vez
 
@@ -104,6 +230,9 @@ Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se p
 
 ## Se algo correr mal
 
-- **"E-mail ou palavra-passe errados":** confirme o e-mail e a palavra-passe criados no passo 3. Se não se lembra da palavra-passe, defina outra em **Authentication** → **Users**.
-- **"A conta ainda não está confirmada":** a conta foi criada sem **Auto Confirm User**. Em **Authentication** → **Users**, abra a conta e confirme-a, ou crie-a de novo com essa opção marcada.
-- **"Signups not allowed":** os registos estão desligados (passo 5) e a app não regista contas. Crie a conta no painel (passo 3).
+- **"E-mail ou palavra-passe errados":** confirme o e-mail. Se não se lembra da palavra-passe, use **Esqueci-me da palavra-passe**.
+- **"A conta ainda não está confirmada":** a pessoa ainda não abriu a ligação do e-mail de confirmação. Se o e-mail não chegou, veja a pasta de spam e as **SMTP Settings** (passo 3.3). Também pode confirmar a conta à mão em **Authentication** → **Users**.
+- **"Neste momento não é possível criar contas":** **Allow new users to sign up** está desligado (passo 3.1).
+- **"O servidor ainda não consegue enviar e-mails para este endereço":** falta o SMTP próprio (passo 3.3).
+- **Os e-mails não chegam:** em **Authentication** → **Logs** (ou **Logs** → **Auth**) aparece o erro do SMTP. Confirme o remetente, a porta e a palavra-passe ou chave.
+- **A ligação do e-mail abre outra página ou dá erro de endereço:** confirme **Site URL** e **Redirect URLs** (passo 3.2).
