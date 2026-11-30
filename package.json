@@ -12,6 +12,7 @@
     "@electric-sql/pglite": "^0.6.0",
     "@playwright/test": "^1.65.1",
     "fake-indexeddb": "^6.2.8",
+    "fflate": "0.8.2",
     "http-server": "^14.1.1",
     "vitest": "^5.1.2",
     "xlsx": "^0.18.5"
