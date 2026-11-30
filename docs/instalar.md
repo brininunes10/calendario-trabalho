@@ -149,9 +149,33 @@ Corpo:
 
 Depois de publicar a app (passo 6) e ligar o aparelho (passo 8), carregue em **Criar conta** no ecrã de entrada e confirme o e-mail. Também pode criar a conta no painel, em **Authentication** → **Users** → **Add user** → **Create new user**, com **Auto Confirm User** marcado.
 
-### 3.6 Apagar a conta de uma pessoa
+### 3.6 Exportar e apagar a conta (função `apagar-conta`)
 
-A app não tem botão para apagar a conta: a pessoa pede a quem gere o projeto.
+Cada pessoa pode, em **Definições** → **Conta**:
+
+- **Exportar os meus dados**: um ficheiro ZIP com tudo o que guardou (dias, anos, recibos, licenças, pagamentos, notas com o histórico e os anexos), com um `LEIA-ME.txt` que explica o conteúdo. Não precisa de nada no servidor.
+- **Apagar a minha conta**: depois de escrever a palavra-passe e confirmar, apaga os ficheiros, os dados e a conta. Para isto funcionar, é preciso publicar **uma vez** a Edge Function `apagar-conta`, que está em `supabase/functions/apagar-conta/index.ts`.
+
+As regras do passo 2 não deixam a app apagar notas, anexos nem ficheiros. A função corre no Supabase com a chave de serviço (`service_role`), que o Supabase lhe dá sozinho: não é preciso copiar nenhuma chave, e a chave de serviço nunca vai para a app nem para este repositório. A função só apaga a conta de quem a chama (pela sessão), nunca outra.
+
+**Publicar pelo painel**
+
+1. Abra **Edge Functions** → **Deploy a new function** → **Via Editor**.
+2. Dê o nome `apagar-conta` (exatamente assim).
+3. Apague o exemplo, cole todo o conteúdo de `supabase/functions/apagar-conta/index.ts` e carregue em **Deploy function**.
+4. **Verify JWT** (ou **Enforce JWT verification**) pode ficar como está: a função confirma a sessão por si. Se a app responder «A sessão terminou» logo à primeira tentativa, desligue esta opção (acontece em projetos com as chaves de assinatura JWT novas do Supabase).
+
+**Ou pela linha de comandos** (com a [Supabase CLI](https://supabase.com/docs/guides/cli) e o projeto ligado com `supabase link`):
+
+```sh
+supabase functions deploy apagar-conta
+```
+
+Se publicar a app noutro endereço que não `https://calendario.mealheiroapp.pt`, um `github.io` ou `localhost`, acrescente-o em **Edge Functions** → **Secrets** como `APP_ORIGENS` (vários separados por vírgulas, por exemplo `https://calendario.exemplo.pt`). Sem isto, o navegador recusa a resposta.
+
+Depois de publicar, já não é preciso apagar contas à mão: a pessoa fá-lo na app. Se a função não estiver publicada, a app diz «O servidor desta app ainda não tem a função para apagar contas» e não apaga nada.
+
+**À mão (se a função não estiver publicada ou falhar)**
 
 1. Abra **Authentication** → **Users**, encontre a conta pelo e-mail e copie o **User UID** (algo como `12345678-…`).
 2. Abra o **SQL Editor** e corra o seguinte, com o UID no lugar de `<id>`. Apaga os dados da pessoa em todas as tabelas (as regras da app impedem apagar notas e anexos, mas o SQL Editor tem permissão para isso):
@@ -227,6 +251,8 @@ Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
 
 Para mudar a palavra-passe, abra **Definições** → **Conta** → **Mudar palavra-passe** (precisa de rede). Se a esqueceu, use **Esqueci-me da palavra-passe** no ecrã de entrada.
 
+Em **Definições** → **Conta** também se exportam os dados (**Exportar os meus dados**, funciona sem rede com a cópia do aparelho) e se apaga a conta (**Apagar a minha conta**, precisa de rede e da função do passo 3.6).
+
 ## 9. Depois de publicar: verificar uma vez
 
 Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se podem testar na app publicada. Depois de cada publicação que mexa nestes ficheiros, e antes de dar o trabalho por fechado:
@@ -234,6 +260,8 @@ Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se p
 1. **Importar um Excel de teste.** Em **Definições** → **Importar Excel**, escolha um calendário inventado (sem dados reais). Deve aparecer o resumo do que vai ser gravado. Carregue em **Cancelar**, ou confirme e depois corrija à mão.
 2. **Abrir sem rede.** Com a app já aberta uma vez com rede, ligue o modo de avião e feche e volte a abrir a app (no iPhone, a partir do ecrã principal). Deve abrir no mês, com os dados do aparelho e o aviso **Sem rede: sincronização em pausa**, e não no ecrã **Ligar ao Supabase** nem em branco.
 3. **Voltar à rede.** Desligue o modo de avião. O aviso desaparece e as alterações feitas sem rede são enviadas.
+4. **Exportar.** Em **Definições** → **Conta**, carregue em **Exportar os meus dados**. Deve transferir (ou, no iPhone, oferecer para partilhar) `calendario-dados-AAAA-MM-DD.zip`. O compressor (fflate) vem da CDN na primeira exportação; depois fica guardado e serve também sem rede.
+5. **Apagar uma conta (opcional, com uma conta de teste).** Crie uma conta de teste, junte um anexo, e apague-a em **Definições** → **Conta** → **Apagar a minha conta**. Deve voltar ao ecrã de entrada com «A sua conta foi apagada.», e a conta, as linhas e a pasta em **Storage** → **anexos** devem desaparecer no painel.
 
 Os anos guardados antes do feriado municipal não têm concelho até se escolher um em **Definições**; até lá, os totais contam esse dia como dia de trabalho.
 
