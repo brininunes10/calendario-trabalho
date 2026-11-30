@@ -3,7 +3,8 @@
 
 import { estado } from '../app.js';
 import { TABELAS } from '../dados/local.js';
-import { montarExportacao } from '../logica/exportar.js';
+import { montarExportacao, nomeador, ordemAnexos } from '../logica/exportar.js';
+import { zipEmFluxo } from '../logica/zip.js';
 import { abrirFolha } from './folha.js';
 import { tamanho } from './nota.js';
 import { campoSenha, ligarOlho, erroDeRedeAuth } from './entrar.js';
@@ -27,57 +28,28 @@ async function emailDaSessao() {
 // Exportar
 // ---------------------------------------------------------------------------
 
-// Lê as linhas (do servidor com rede; senão, a cópia do aparelho) e os ficheiros dos anexos.
-async function recolher(progresso) {
-  let tabelas = null;
-  let origem = 'aparelho';
-  let aviso = '';
-  if (estado.semLigacao()) {
-    aviso = SEM_REDE_EXPORTAR;
-  } else {
+// Lê as linhas: do servidor com rede; senão (ou se o servidor falhar), a cópia do aparelho.
+async function lerTabelas(progresso) {
+  if (!estado.semLigacao()) {
     progresso('A ler os dados do servidor…');
     try {
       // Primeiro envia o que falta (sem esperar muito por uma rede lenta), para a exportação ter tudo.
       await Promise.race([estado.sincronizar().catch(() => {}), esperar(opcoesExportar.esperaSyncMs)]);
-      tabelas = (await estado.remoto.puxar()).tabelas;
-      origem = 'servidor';
+      return { tabelas: (await estado.remoto.puxar()).tabelas, origem: 'servidor', aviso: '' };
     } catch (erro) {
       console.error(erro);
-      aviso = estado.semLigacao() ? SEM_REDE_EXPORTAR : SEM_SERVIDOR_EXPORTAR;
     }
   }
-  if (!tabelas) {
-    progresso('A ler a cópia deste aparelho…');
-    tabelas = {};
-    for (const t of TABELAS) tabelas[t] = await estado.local.ler(t, { comApagadas: true });
-  }
-
-  const anexos = tabelas.anexos ?? [];
-  const conteudos = new Map();
-  const falhas = new Map();
-  let feitos = 0;
-  const umAnexo = async (a) => {
-    let blob = null;
-    if (origem === 'servidor') blob = await estado.remoto.baixarFicheiro(a.caminho).catch((erro) => { console.error(erro); return null; });
-    // Sem rede ou sem o ficheiro no servidor (ainda por enviar): a cópia do aparelho, se houver.
-    blob ??= await estado.local.lerFicheiro(a.id).catch(() => null);
-    if (blob) conteudos.set(a.id, new Uint8Array(await new Blob([blob]).arrayBuffer()));
-    else falhas.set(a.id, origem === 'servidor' ? 'não foi possível transferir do servidor' : 'sem rede e sem cópia neste aparelho');
-    progresso(`A juntar os anexos (${++feitos} de ${anexos.length})…`);
-  };
-  if (anexos.length) progresso(`A juntar os anexos (0 de ${anexos.length})…`);
-  // Quatro de cada vez.
-  const fila = [...anexos];
-  await Promise.all(Array.from({ length: Math.min(4, fila.length) }, async () => {
-    while (fila.length) await umAnexo(fila.shift());
-  }));
-  return { tabelas, conteudos, falhas, origem, aviso };
+  const aviso = estado.semLigacao() ? SEM_REDE_EXPORTAR : SEM_SERVIDOR_EXPORTAR;
+  progresso('A ler a cópia deste aparelho…');
+  const tabelas = {};
+  for (const t of TABELAS) tabelas[t] = await estado.local.ler(t, { comApagadas: true });
+  return { tabelas, origem: 'aparelho', aviso };
 }
 
-async function criarZip(ficheiros) {
-  let fflate;
+async function carregarFflate() {
   try {
-    fflate = await import(opcoesExportar.fflate);
+    return await import(opcoesExportar.fflate);
   } catch (erro) {
     console.error(erro);
     throw Object.assign(new Error('fflate'), {
@@ -86,33 +58,61 @@ async function criarZip(ficheiros) {
         : 'Não foi possível carregar o compressor do ficheiro ZIP. Confirme a ligação à internet e tente outra vez.',
     });
   }
-  const entrada = {};
-  for (const [caminho, v] of Object.entries(ficheiros)) {
-    // Texto comprimido; fotografias e PDF já vêm comprimidos.
-    entrada[caminho] = typeof v === 'string' ? [fflate.strToU8(v), { level: 6 }] : [v, { level: 0 }];
-  }
-  return fflate.zipSync(entrada, { mtime: new Date() });
+}
+
+// O ficheiro de um anexo (do servidor; sem rede ou se lá não estiver, a cópia do aparelho), ou null.
+async function ficheiroDe(a, origem) {
+  let blob = null;
+  if (origem === 'servidor') blob = await estado.remoto.baixarFicheiro(a.caminho).catch((erro) => { console.error(erro); return null; });
+  blob ??= await estado.local.lerFicheiro(a.id).catch(() => null);
+  if (!blob) return null;
+  return new Uint8Array(await (blob instanceof Blob ? blob : new Blob([blob])).arrayBuffer());
 }
 
 let exportacao = null; // a que está a correr (dois toques não exportam duas vezes)
 
-// Exporta e devolve { blob, nome, aviso }. progresso(texto) vai dizendo em que passo está.
+// Exporta e devolve { blob, nome, aviso, emFalta }. progresso(texto) vai dizendo em que passo está.
+// Os anexos vão para o ZIP um a um (zipEmFluxo): só há em memória o ZIP que vai crescendo, o anexo
+// que está a entrar e o seguinte, que já se está a transferir.
 export function exportarDados(progresso = () => {}) {
   exportacao ??= (async () => {
     try {
       const utilizador = await emailDaSessao();
-      const { tabelas, conteudos, falhas, origem, aviso } = await recolher(progresso);
-      progresso('A criar o ficheiro…');
-      const { nome, ficheiros } = montarExportacao({
-        tabelas, conteudos, falhas, origem,
-        exportadoEm: new Date().toISOString(),
-        hoje: estado.hoje(),
-        versao: VERSAO_APP,
-        email: utilizador?.email ?? null,
-        pendentes: estado.sync?.pendentes?.() ?? 0,
-      });
-      const zip = await criarZip(ficheiros);
-      return { blob: new Blob([zip], { type: 'application/zip' }), nome, aviso, emFalta: falhas.size };
+      const { tabelas, origem, aviso } = await lerTabelas(progresso);
+      const fflate = await carregarFflate();
+      const anexos = [...(tabelas.anexos ?? [])].sort(ordemAnexos);
+      const nomear = nomeador();
+      const caminhos = new Map();
+      const falhas = new Map();
+      let nome = '';
+      async function* entradas() {
+        let seguinte = anexos.length ? ficheiroDe(anexos[0], origem) : null;
+        for (let i = 0; i < anexos.length; i++) {
+          progresso(`A juntar os anexos (${i + 1} de ${anexos.length})…`);
+          const dados = await seguinte;
+          seguinte = i + 1 < anexos.length ? ficheiroDe(anexos[i + 1], origem) : null;
+          if (!dados) {
+            falhas.set(anexos[i].id, origem === 'servidor' ? 'não foi possível transferir do servidor' : 'sem rede e sem cópia neste aparelho');
+            continue;
+          }
+          const caminho = nomear(anexos[i]);
+          caminhos.set(anexos[i].id, caminho);
+          yield { caminho, dados };
+        }
+        progresso('A criar o ficheiro…');
+        const r = montarExportacao({
+          tabelas, caminhos, falhas, origem,
+          exportadoEm: new Date().toISOString(),
+          hoje: estado.hoje(),
+          versao: VERSAO_APP,
+          email: utilizador?.email ?? null,
+          pendentes: estado.sync?.pendentes?.() ?? 0,
+        });
+        nome = r.nome;
+        for (const [caminho, dados] of Object.entries(r.ficheiros)) yield { caminho, dados };
+      }
+      const partes = await zipEmFluxo(fflate, entradas());
+      return { blob: new Blob(partes, { type: 'application/zip' }), nome, aviso, emFalta: falhas.size };
     } finally {
       exportacao = null;
     }
@@ -208,11 +208,23 @@ function mensagemSenha(error) {
   return 'Não foi possível confirmar a palavra-passe. Tente outra vez.';
 }
 
+// Depois de um erro de rede ou do servidor (5xx): a conta ainda existe? Só um «não existe» claro do
+// servidor de autenticação conta (sem rede, ou com outro erro, fica como estava).
+async function contaJaApagada(erro) {
+  const status = Number(erro?.status ?? 0);
+  const nome = erro?.causa?.name ?? '';
+  if (!(status >= 500 || nome === 'FunctionsFetchError' || nome === 'FunctionsRelayError')) return false;
+  const { error } = await estado.remoto.cliente.auth.getUser().catch((e) => ({ error: e }));
+  if (!error || erroDeRedeAuth(error)) return false;
+  return String(error.code ?? '') === 'user_not_found' || /user.*(not.*found|does not exist)/i.test(String(error.message ?? ''));
+}
+
 function mensagemApagar(erro) {
   const status = Number(erro?.status ?? 0);
   const nome = erro?.causa?.name ?? '';
   if (status === 404) return 'O servidor desta app ainda não tem a função para apagar contas. Peça a quem gere a app para a publicar. Nada foi apagado.';
-  if (status === 401 || status === 403) return 'A sessão terminou. Termine a sessão, entre outra vez e repita. Nada foi apagado.';
+  if (status === 403) return 'Por segurança, escreva outra vez a palavra-passe e repita. Nada foi apagado.';
+  if (status === 401) return 'A sessão terminou. Termine a sessão, entre outra vez e repita. Nada foi apagado.';
   if (nome === 'FunctionsFetchError' || nome === 'FunctionsRelayError' || estado.semLigacao()) {
     return 'Não foi possível falar com o servidor. Os dados deste aparelho ficam como estão. Tente outra vez quando tiver rede.';
   }
@@ -299,15 +311,24 @@ export async function abrirApagarConta() {
       senha.select();
       return;
     }
-    temp.signOut?.({ scope: 'local' })?.catch?.(() => {});
+    // A função só aceita um token de uma entrada com a palavra-passe há poucos minutos: vai o desta
+    // sessão acabada de abrir (o da sessão guardada não serve, e um token roubado também não).
+    const tokenNovo = r.data?.session?.access_token ?? '';
+    const fecharTemp = () => { Promise.resolve(temp.signOut?.({ scope: 'local' })).catch(() => {}); };
 
     estadoTexto.textContent = 'A apagar a conta…';
     try {
-      await estado.remoto.apagarConta();
+      await estado.remoto.apagarConta(tokenNovo);
     } catch (erro) {
       console.error(erro);
-      parar(mensagemApagar(erro));
-      return;
+      // A resposta pode ter-se perdido depois de a conta ser apagada: pergunta-se ao servidor.
+      if (!(await contaJaApagada(erro))) {
+        fecharTemp();
+        const reautenticar = Number(erro?.status) === 403;
+        parar(mensagemApagar(erro), reautenticar ? senha : null);
+        if (reautenticar) senha.select();
+        return;
+      }
     }
     estadoTexto.textContent = 'Conta apagada. A apagar a cópia deste aparelho…';
     const fim = await estado.contaApagada();

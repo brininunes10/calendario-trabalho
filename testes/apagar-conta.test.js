@@ -9,6 +9,13 @@ const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const APP = 'https://calendario.mealheiroapp.pt';
 
+// Token de acesso como o do Supabase (cabeçalho.payload.assinatura); aqui só o payload conta.
+// amr: como a sessão foi aberta. Por omissão, com a palavra-passe agora mesmo.
+const b64url = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const agora = () => Math.floor(Date.now() / 1000);
+const jwt = (sub, amr = [{ method: 'password', timestamp: agora() }]) => `${b64url({ alg: 'HS256' })}.${b64url({ sub, amr })}.assinatura`;
+const T1 = jwt(U1);
+
 let servidor;
 let tratar;
 let vez = 0;
@@ -17,7 +24,7 @@ let vez = 0;
 // de cada operação, pela ordem.
 function criarServidor() {
   const s = {
-    tokens: { 'tok-u1': U1, 'tok-u2': U2 },
+    tokens: {},
     ficheiros: new Set(),
     linhas: {},
     utilizadores: new Set([U1, U2]),
@@ -29,9 +36,13 @@ function criarServidor() {
   }
   s.cliente = {
     auth: {
+      // Como o GoTrue: token com assinatura válida (aqui: emitido por jwt()) de um utilizador que existe.
       async getUser(token) {
-        const id = s.tokens[token];
-        return id ? { data: { user: { id } }, error: null } : { data: { user: null }, error: { message: 'invalid JWT', status: 401 } };
+        let id = null;
+        try { id = JSON.parse(Buffer.from(token.split('.')[1], 'base64url')).sub; } catch { /* token estragado */ }
+        if (!id || !token.endsWith('.assinatura')) return { data: { user: null }, error: { message: 'invalid JWT', status: 401 } };
+        if (!s.utilizadores.has(id)) return { data: { user: null }, error: { message: 'User from sub claim in JWT does not exist', code: 'user_not_found', status: 403 } };
+        return { data: { user: { id } }, error: null };
       },
       admin: {
         async deleteUser(id) {
@@ -138,7 +149,7 @@ test('apaga só a conta da sessão, mesmo que o corpo diga outra; ficheiros, tab
   for (let i = 0; i < 250; i++) servidor.ficheiros.add(`anexos/${U1}/${String(i).padStart(3, '0')}.jpg`);
   servidor.ficheiros.add(`anexos/${U1}/sub/antigo.pdf`);
   servidor.ficheiros.add(`anexos/${U2}/dela.pdf`);
-  const r = await pedir({ headers: { Authorization: 'Bearer tok-u1', 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: U2 }) });
+  const r = await pedir({ headers: { Authorization: `Bearer ${T1}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ user_id: U2 }) });
   expect(r.status).toBe(200);
   expect(r.headers.get('Access-Control-Allow-Origin')).toBe(APP);
   expect(await r.json()).toEqual({ apagada: true, ficheiros: 251 });
@@ -153,19 +164,36 @@ test('apaga só a conta da sessão, mesmo que o corpo diga outra; ficheiros, tab
   expect(servidor.ops.slice(0, 3)).toEqual(['remove:100', 'remove:100', 'remove:51']);
 });
 
-test('pode repetir-se: um segundo pedido (utilizador já apagado) também dá certo', async () => {
-  const cabecalhos = { Authorization: 'Bearer tok-u1' };
+test('depois de apagada, o mesmo token já não serve: 401 e nada mais se mexe', async () => {
+  const cabecalhos = { Authorization: `Bearer ${T1}` };
   expect((await pedir({ headers: cabecalhos })).status).toBe(200);
-  expect((await pedir({ headers: cabecalhos })).status).toBe(200);
+  const antes = servidor.ops.length;
+  expect((await pedir({ headers: cabecalhos })).status).toBe(401);
+  expect(servidor.ops).toHaveLength(antes);
+});
+
+test('exige uma sessão aberta com a palavra-passe há menos de 5 minutos (um token roubado não chega)', async () => {
+  const tentar = async (token) => {
+    const r = await pedir({ headers: { Authorization: `Bearer ${token}` } });
+    return { status: r.status, corpo: await r.json() };
+  };
+  // Sessão antiga (renovada) sem amr, com amr de outro método ou com a palavra-passe há 10 minutos.
+  for (const token of [jwt(U1, null), jwt(U1, []), jwt(U1, [{ method: 'otp', timestamp: agora() }]), jwt(U1, [{ method: 'password', timestamp: agora() - 600 }])]) {
+    expect(await tentar(token)).toEqual({ status: 403, corpo: { erro: 'confirme outra vez a palavra-passe', codigo: 'reautenticar' } });
+  }
+  expect(servidor.ops).toEqual([]);
+  expect(servidor.utilizadores.has(U1)).toBe(true);
+  // Palavra-passe há 1 minuto (e um método anterior, de outra entrada): serve.
+  expect((await tentar(jwt(U1, [{ method: 'otp', timestamp: agora() - 7200 }, { method: 'password', timestamp: agora() - 60 }]))).status).toBe(200);
 });
 
 test('um erro a meio responde 500 e não apaga o utilizador (repetir completa)', async () => {
   servidor.falhaTabela = 'notas';
-  const r = await pedir({ headers: { Authorization: 'Bearer tok-u1' } });
+  const r = await pedir({ headers: { Authorization: `Bearer ${T1}` } });
   expect(r.status).toBe(500);
   expect(servidor.ops.some((o) => o.startsWith('deleteUser'))).toBe(false);
   expect(servidor.utilizadores.has(U1)).toBe(true);
   servidor.falhaTabela = null;
-  expect((await pedir({ headers: { Authorization: 'Bearer tok-u1' } })).status).toBe(200);
+  expect((await pedir({ headers: { Authorization: `Bearer ${T1}` } })).status).toBe(200);
   expect(servidor.utilizadores.has(U1)).toBe(false);
 });

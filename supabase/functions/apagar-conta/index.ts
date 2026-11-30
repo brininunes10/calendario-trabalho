@@ -5,6 +5,8 @@
 //
 // - Quem é: só pelo token da sessão (cabeçalho Authorization), verificado no servidor de
 //   autenticação. Nunca se lê um id do pedido: cada pessoa só consegue apagar a própria conta.
+// - E só com uma entrada com a palavra-passe há menos de 5 minutos (amr do token): a app manda o
+//   token da sessão que acabou de abrir para confirmar a palavra-passe.
 // - Apaga com a chave de serviço (SUPABASE_SERVICE_ROLE_KEY e SUPABASE_URL existem sempre nas
 //   Edge Functions; não é preciso configurar nada): primeiro os ficheiros em anexos/<id>/, depois
 //   as linhas de todas as tabelas (por ordem, para as chaves estrangeiras) e por fim o utilizador.
@@ -16,6 +18,7 @@ const BUCKET = 'anexos';
 // Anexos antes das versões e das notas (chaves estrangeiras); as editáveis não têm dependências.
 const TABELAS = ['anexos', 'nota_versoes', 'notas', 'pagamentos', 'licencas', 'recibos', 'dias', 'anos'];
 const PAGINA = 100;
+const PALAVRA_PASSE_RECENTE_S = 5 * 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Origens da app: o domínio próprio, o GitHub Pages e os testes locais. APP_ORIGENS (opcional,
@@ -37,6 +40,21 @@ function cabecalhosCors(origem: string): Record<string, string> {
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
+}
+
+// O token tem de vir de uma entrada com a palavra-passe há menos de 5 minutos (a app confirma-a mesmo
+// antes de pedir): um token roubado ou uma sessão antiga não chegam para apagar a conta. Lê-se o amr
+// do payload só depois de o getUser ter verificado o token (assinatura e validade).
+function palavraPasseRecente(token: string): boolean {
+  try {
+    const parte = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(parte.padEnd(Math.ceil(parte.length / 4) * 4, '=')));
+    const agora = Math.floor(Date.now() / 1000);
+    return Array.isArray(payload?.amr) && payload.amr.some((m: { method?: string; timestamp?: number }) => m?.method === 'password'
+      && typeof m.timestamp === 'number' && agora - m.timestamp >= -60 && agora - m.timestamp <= PALAVRA_PASSE_RECENTE_S);
+  } catch {
+    return false;
+  }
 }
 
 // Todos os ficheiros de uma pasta do bucket (com subpastas), página a página.
@@ -85,6 +103,7 @@ Deno.serve(async (pedido: Request) => {
   const { data: quem, error: erroSessao } = await admin.auth.getUser(token);
   const uid = quem?.user?.id ?? '';
   if (erroSessao || !UUID.test(uid)) return responder(401, { erro: 'sessão inválida' });
+  if (!palavraPasseRecente(token)) return responder(403, { erro: 'confirme outra vez a palavra-passe', codigo: 'reautenticar' });
 
   try {
     const ficheiros = await apagarFicheiros(admin, uid);
@@ -93,7 +112,8 @@ Deno.serve(async (pedido: Request) => {
       if (error) throw error;
     }
     const { error: erroUtilizador } = await admin.auth.admin.deleteUser(uid);
-    // Já apagado (um pedido anterior chegou ao fim mas a resposta perdeu-se): conta como feito.
+    // Já apagado por outro pedido a correr ao mesmo tempo: conta como feito. (Depois de apagado,
+    // um pedido novo com o mesmo token já não passa do getUser: a app trata isso, ver ui/conta.js.)
     if (erroUtilizador && erroUtilizador.status !== 404) throw erroUtilizador;
     return responder(200, { apagada: true, ficheiros });
   } catch (erro) {

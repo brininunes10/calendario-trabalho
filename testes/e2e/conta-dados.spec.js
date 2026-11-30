@@ -171,14 +171,48 @@ test.describe('Apagar a minha conta', () => {
     expect(await page.evaluate(() => sessionStorage.getItem('ponto-aviso-entrada'))).toBeNull();
   });
 
-  test('a chamada leva o token da sessão e nenhum id', async ({ page }) => {
+  test('a chamada leva o token da sessão acabada de abrir com a palavra-passe (não o guardado) e nenhum id', async ({ page }) => {
     const folha = await abrirApagar(page);
     await page.evaluate(() => localStorage.setItem('falso-funcao', 'pendurada'));
     await folha.getByLabel('Palavra-passe', { exact: true }).fill('certa');
     await folha.getByLabel('Percebo que isto não se pode desfazer').check();
     await folha.getByRole('button', { name: 'Apagar a conta' }).click();
     await expect(folha.getByRole('status').filter({ hasText: 'A apagar a conta…' })).toBeVisible();
-    expect((await falso(page)).funcoes).toEqual([{ nome: 'apagar-conta', token: 'falso', corpo: null }]);
+    expect((await falso(page)).funcoes).toEqual([{ nome: 'apagar-conta', token: 'falso-temp', corpo: null }]);
+    // A sessão guardada não mudou.
+    expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).access_token).toBe('falso');
+  });
+
+  async function apagarCom(page, modo) {
+    const folha = await abrirApagar(page);
+    await page.evaluate((m) => localStorage.setItem('falso-funcao', m), modo);
+    await folha.getByLabel('Palavra-passe', { exact: true }).fill('certa');
+    await folha.getByLabel('Percebo que isto não se pode desfazer').check();
+    await folha.getByRole('button', { name: 'Apagar a conta' }).click();
+    return folha;
+  }
+
+  test('a resposta perde-se mas a conta foi apagada: confirma no servidor e trata como apagada', async ({ page }) => {
+    await apagarCom(page, 'apagada-sem-resposta');
+    await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'A sua conta foi apagada.' })).toBeVisible();
+    expect(await bases(page)).not.toContain('ponto');
+    expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).toBeNull();
+  });
+
+  test('a resposta perde-se e a conta ainda existe: mensagem de rede e nada apagado', async ({ page }) => {
+    const folha = await apagarCom(page, 'rede');
+    await expect(folha.getByRole('alert').last()).toContainText('Não foi possível falar com o servidor.');
+    expect((await falso(page)).verificarConta).toBe(1);
+    expect(await bases(page)).toContain('ponto');
+    expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).not.toBeNull();
+  });
+
+  test('o servidor pede a palavra-passe outra vez (403): diz para a escrever de novo, nada apagado', async ({ page }) => {
+    const folha = await apagarCom(page, 'reautenticar');
+    await expect(folha.getByRole('alert').last()).toHaveText('Por segurança, escreva outra vez a palavra-passe e repita. Nada foi apagado.');
+    await expect(folha.getByLabel('Palavra-passe', { exact: true })).toBeFocused();
+    expect(await bases(page)).toContain('ponto');
   });
 
   test('erro da função: mensagem clara e nada apagado no aparelho', async ({ page }) => {

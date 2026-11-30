@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { clientes: [], entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], funcoes: [], transferencias: [], opcoes: null });
+const chamadas = (globalThis.__supabaseFalso = { clientes: [], entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], funcoes: [], transferencias: [], verificarConta: 0, opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -85,7 +85,8 @@ export function createClient(url, chave, opcoes) {
       if (args.password === 'por-confirmar') return { data: {}, error: { message: 'Email not confirmed', code: 'email_not_confirmed', status: 400 } };
       if (args.password === 'muitas') return { data: {}, error: { message: 'Request rate limit reached', status: 429 } };
       if (args.password !== 'certa') return { data: {}, error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 } };
-      const session = { access_token: 'falso', user: { id: args.email === 'outra@exemplo.pt' ? 'v' : 'u', email: args.email } };
+      // O cliente só em memória (confirmar a palavra-passe) recebe uma sessão própria: 'falso-temp'.
+      const session = { access_token: emMemoria ? 'falso-temp' : 'falso', user: { id: args.email === 'outra@exemplo.pt' ? 'v' : 'u', email: args.email } };
       store.setItem(CHAVE, JSON.stringify(session));
       return { data: { user: session.user, session }, error: null };
     },
@@ -149,6 +150,15 @@ export function createClient(url, chave, opcoes) {
       return { data: { session, user: session.user }, error: null };
     },
     async signOut() { store.removeItem(CHAVE); return { error: null }; },
+    // O utilizador da sessão, perguntado ao servidor. localStorage 'falso-conta-apagada': a conta já
+    // não existe (o token ainda é válido, mas o servidor responde que o utilizador não existe).
+    async getUser() {
+      chamadas.verificarConta++;
+      if (semRede()) return { data: { user: null }, error: erroDeRede() };
+      if (localStorage.getItem('falso-conta-apagada')) return { data: { user: null }, error: erroApi('User from sub claim in JWT does not exist', 'user_not_found', 403) };
+      const s = JSON.parse(store.getItem(CHAVE) ?? 'null');
+      return s ? { data: { user: s.user }, error: null } : { data: { user: null }, error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError', status: 400 }) };
+    },
     onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
   };
   // Storage: localStorage 'falso-upload-pendurado' segura o envio até ser apagado.
@@ -170,15 +180,19 @@ export function createClient(url, chave, opcoes) {
     }),
   };
   // Edge Functions: cada chamada fica registada com o token da sessão (o que o supabase-js mandaria)
-  // e o corpo. localStorage 'falso-funcao' = 'erro' (500), 'ausente' (404) ou 'pendurada' (não responde).
+  // (o do cabeçalho Authorization, se a app o passar) e o corpo. localStorage 'falso-funcao' = 'erro'
+  // (500), 'ausente' (404), 'reautenticar' (403), 'pendurada' (não responde), 'rede' (a resposta não
+  // chega) ou 'apagada-sem-resposta' (apaga a conta, mas a resposta não chega).
   const functions = {
     async invoke(nome, opcoes = {}) {
-      chamadas.funcoes.push({ nome, token: tokenAgora(), corpo: opcoes.body ?? null });
+      const token = String(opcoes.headers?.Authorization ?? '').replace(/^Bearer /, '') || tokenAgora();
+      chamadas.funcoes.push({ nome, token, corpo: opcoes.body ?? null });
       const modo = localStorage.getItem('falso-funcao');
       if (modo === 'pendurada') return new Promise(() => {});
-      if (semRede()) return { data: null, error: Object.assign(new Error('Failed to send a request to the Edge Function'), { name: 'FunctionsFetchError' }) };
-      if (modo === 'erro' || modo === 'ausente') {
-        const status = modo === 'erro' ? 500 : 404;
+      if (modo === 'apagada-sem-resposta') localStorage.setItem('falso-conta-apagada', '1');
+      if (semRede() || modo === 'rede' || modo === 'apagada-sem-resposta') return { data: null, error: Object.assign(new Error('Failed to send a request to the Edge Function'), { name: 'FunctionsFetchError' }) };
+      if (['erro', 'ausente', 'reautenticar'].includes(modo)) {
+        const status = { erro: 500, ausente: 404, reautenticar: 403 }[modo];
         return { data: null, error: Object.assign(new Error('Edge Function returned a non-2xx status code'), { name: 'FunctionsHttpError', context: { status } }) };
       }
       return { data: { apagada: true }, error: null };

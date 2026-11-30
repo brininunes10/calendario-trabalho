@@ -110,10 +110,14 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
     // A mesma ligação com uma paragem própria (sincronização da conta anterior antes de mudar de conta).
     comParagem: (parar) => criarApi(parar),
 
-    // Apagar a minha conta: a Edge Function apagar-conta (supabase/functions) apaga tudo da conta da
-    // sessão; o supabase-js manda o token da sessão. Não se envia nenhum id: o servidor só usa o token.
-    async apagarConta() {
-      const { data, error } = await cliente.functions.invoke('apagar-conta', { method: 'POST' });
+    // Apagar a minha conta: a Edge Function apagar-conta (supabase/functions) apaga tudo da conta do
+    // token. token: o de uma sessão aberta agora mesmo com a palavra-passe (a função exige-o); vai no
+    // Authorization em vez do da sessão guardada. Não se envia nenhum id: o servidor só usa o token.
+    async apagarConta(token) {
+      const { data, error } = await cliente.functions.invoke('apagar-conta', {
+        method: 'POST',
+        ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+      });
       if (error) throw Object.assign(new Error(error.message ?? String(error)), { causa: error, status: error.context?.status ?? 0 });
       return data;
     },
