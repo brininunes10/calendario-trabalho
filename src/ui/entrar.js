@@ -2,10 +2,12 @@
 // palavra-passe" (spec 7.1); "Nova palavra-passe" (depois de uma ligação de recuperação).
 // Cada modo tem o seu <form>, para o gestor de palavras-passe do iPhone perceber o que é cada campo.
 
+import { atribuicaoMealheiro } from './mealheiro.js';
+
 const SIMBOLO = '<img class="simbolo" src="icones/icone.svg" alt="" width="52" height="52">';
 
 function caixa(raiz, html) {
-  raiz.innerHTML = `<main class="entrada"><div class="entrada-caixa vidro">${SIMBOLO}${html}</div></main>`;
+  raiz.innerHTML = `<main class="entrada"><div class="entrada-caixa vidro">${SIMBOLO}${html}${atribuicaoMealheiro('mealheiro-entrada')}</div></main>`;
   return raiz.querySelector('.entrada-caixa');
 }
 

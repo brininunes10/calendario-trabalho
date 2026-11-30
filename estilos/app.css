@@ -311,3 +311,20 @@ button, .separadores a, .lateral a, summary {
     backdrop-filter: none;
   }
 }
+
+/* ---------- Atribuição «Uma app do Mealheiro» ---------- */
+
+.mealheiro {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--ink-2); font-size: 13px; line-height: 18px; text-decoration: none;
+}
+.mealheiro .nb { white-space: nowrap; }
+.mealheiro img { width: 22px; height: 22px; flex: none; display: block; }
+.mealheiro:hover span, .mealheiro:focus-visible span { text-decoration: underline; }
+.mealheiro-entrada { display: flex; justify-content: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 44px; }
+.mealheiro-sobre { min-height: 44px; margin-bottom: 4px; }
+/* Só no computador (barra lateral); no telemóvel não aparece. */
+.lateral .mealheiro-lateral { display: none; }
+@media (min-width: 900px) {
+  .lateral .mealheiro-lateral { display: inline-flex; margin: auto 0 0; padding: 14px 10px 0; align-items: center; min-height: 44px; }
+}

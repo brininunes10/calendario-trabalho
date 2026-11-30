@@ -11,6 +11,8 @@ import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
+import { atribuicaoMealheiro, VERSAO_APP } from './mealheiro.js';
+import { CONFIG_PADRAO } from '../../config.js';
 import { camposSenhaNova, ligarOlho, validarSenhaNova, mensagemNovaSenha } from './entrar.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
@@ -68,6 +70,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
         <section class="def-bloco vidro def-importar" aria-labelledby="def-imp-titulo"></section>
         ${estado.demo ? '' : '<section class="def-bloco vidro def-conta" aria-labelledby="def-conta-titulo"></section>'}
         <section class="def-bloco vidro def-ligacao" aria-labelledby="def-lig-titulo"></section>
+        <section class="def-bloco vidro def-sobre" aria-labelledby="def-sobre-titulo"></section>
       </div>
     </div>
   </div>`;
@@ -104,6 +107,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
   montarImportar(raiz.querySelector('.def-importar'));
   if (!estado.demo) montarConta(raiz.querySelector('.def-conta'));
   montarLigacao(raiz.querySelector('.def-ligacao'));
+  montarSobre(raiz.querySelector('.def-sobre'));
 
   // Redesenha quando os dados mudam (gravar, sincronizar); pára quando o ecrã sai.
   let vez = 0;
@@ -879,4 +883,19 @@ function montarLigacao(caixa) {
     ocupar([...acoes, ...confirmar.querySelectorAll('button')], true);
     terminar(pedido.mostradas); // aceita perder as que foram mostradas na pergunta
   });
+}
+
+// ---------------------------------------------------------------------------
+// Sobre: atribuição, versão e (só se houver e-mail em config.js) comentários e sugestões
+// ---------------------------------------------------------------------------
+
+function montarSobre(caixa) {
+  const contacto = String(CONFIG_PADRAO?.contacto ?? '').trim();
+  caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-sobre-titulo">Sobre</h2></div>
+    ${atribuicaoMealheiro('mealheiro-sobre')}
+    <dl class="def-dados"><div><dt>Versão</dt><dd class="def-versao"></dd></div></dl>
+    ${contacto ? '<a class="ligacao def-comentarios" href="">Comentários e sugestões</a>' : ''}`;
+  caixa.querySelector('.def-versao').textContent = VERSAO_APP;
+  const a = caixa.querySelector('.def-comentarios');
+  if (a) a.href = `mailto:${contacto}?subject=${encodeURIComponent('Calendário: comentários e sugestões')}`;
 }
