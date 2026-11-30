@@ -371,6 +371,37 @@ test('outra conta no mesmo aparelho: a cópia local da anterior é apagada; a me
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('v');
 });
 
+test('"Mudar a ligação ao Supabase" só aparece quando o servidor não responde como devia', async ({ page, context }) => {
+  await comConfig(page);
+  await page.goto('/?hoje=2026-11-27');
+  const mudar = page.getByRole('button', { name: 'Mudar a ligação ao Supabase' });
+  const explica = page.getByText('Não foi possível falar com o servidor desta app. Se a ligação estiver errada, pode mudá-la.');
+  const tentar = async (senha) => {
+    await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+    await page.getByLabel('Palavra-passe', { exact: true }).fill(senha);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+  };
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+  await expect(mudar).toBeHidden();
+  await tentar('errada');
+  await expect(page.getByRole('alert')).toHaveText('E-mail ou palavra-passe errados.');
+  await expect(mudar).toBeHidden();
+  await tentar('muitas');
+  await expect(page.getByRole('alert')).toContainText('Demasiadas tentativas');
+  await expect(mudar).toBeHidden();
+  await tentar('sem-rede');
+  await expect(page.getByRole('alert')).toContainText('Sem ligação');
+  await expect(mudar).toBeHidden();
+  await context.setOffline(true);
+  await tentar('chave-errada');
+  await expect(page.getByRole('alert')).toContainText('Sem ligação');
+  await expect(mudar).toBeHidden();
+  await context.setOffline(false);
+  await tentar('chave-errada');
+  await expect(explica).toBeVisible();
+  await expect(mudar).toBeVisible();
+});
+
 test('"Mudar a ligação ao Supabase" no ecrã Entrar apaga a cópia local', async ({ page }) => {
   await comConfig(page);
   await comSessao(page);
@@ -380,6 +411,9 @@ test('"Mudar a ligação ao Supabase" no ecrã Entrar apaga a cópia local', asy
   await marcarFerias(page, '2026-11-24');
   await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
   await page.reload();
+  await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+  await page.getByLabel('Palavra-passe', { exact: true }).fill('chave-errada');
+  await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('button', { name: 'Mudar a ligação ao Supabase' }).click();
   await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('ponto');

@@ -226,6 +226,8 @@ button, .separadores a, .lateral a, summary {
 }
 .ligacao:disabled { color: var(--ink-2); cursor: default; }
 .ligacao.discreta { color: var(--ink-2); font-size: 14px; }
+.sem-servidor { flex-basis: 100%; text-align: center; }
+.sem-servidor .explica { margin: 0 0 4px; font-size: 14px; }
 
 /* Modos do ecrã de entrada */
 .inteira { white-space: nowrap; }

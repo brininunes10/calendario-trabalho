@@ -82,6 +82,17 @@ export function erroDeRedeAuth(e) {
   return globalThis.navigator?.onLine === false || e?.name === 'AuthRetryableFetchError'
     || /fetch|network|load failed|timeout/i.test(texto(e));
 }
+// O servidor da app não responde como devia (chave ou endereço errados, projeto em pausa, endereço
+// que não existe): não é rede em baixo, nem palavra-passe errada, nem limite de pedidos.
+export function erroDeLigacao(e) {
+  if (!e || erroDeRedeAuth(e) || limite(e)) return false;
+  const c = codigo(e);
+  const t = texto(e);
+  if (/invalid_credentials|email_not_confirmed|weak_password|user_already_exists|email_exists|signup_disabled/.test(c)) return false;
+  return e.status === 401 || e.status === 404
+    || /^(invalid_api_key|no_api_key)$/.test(c)
+    || /invalid api key|no api key|apikey|project.*paus|enotfound|getaddrinfo|name not resolved/i.test(t);
+}
 const limite = (e) => e?.status === 429 || /^over_.*rate_limit$/.test(codigo(e)) || /rate limit|too many|security purposes/i.test(texto(e));
 const detalhe = (inicio, e) => (texto(e) ? `${inicio} (Detalhe técnico: ${texto(e)})` : inicio);
 
@@ -226,10 +237,17 @@ const MODOS = {
 
 // auth: cliente.auth do supabase-js. Resolve com a sessão; rejeita com 'mudar-ligacao'.
 // aviso: mensagem boa (por exemplo, "Conta confirmada"); erro: mensagem de erro, no modo Entrar.
-export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
+export function mostrarEntrar(raiz, auth, { aviso = '', erro = '', ligacaoErrada = false } = {}) {
   return new Promise((resolver, rejeitar) => {
     let email = '';
     let ocupadoAgora = false;
+    // A ligação a mudar só aparece quando o servidor configurado não responde como devia.
+    let semServidor = ligacaoErrada;
+    const verificar = (el, e) => {
+      if (!erroDeLigacao(e)) return;
+      semServidor = true;
+      el.querySelector('.sem-servidor').hidden = false;
+    };
 
     function abrirModo(modo, { focar = 'campo', aviso: av = '', erro: er = '' } = {}) {
       const m = MODOS[modo];
@@ -241,7 +259,12 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
           <p class="alerta" role="alert"></p>
           ${m.corpo()}
         </form>
-        <div class="secundarias">${m.rodape}<button class="ligacao discreta" type="button" data-mudar>Mudar a ligação ao Supabase</button></div>`);
+        <div class="secundarias">${m.rodape}
+          <div class="sem-servidor"${semServidor ? '' : ' hidden'}>
+            <p class="explica">Não foi possível falar com o servidor desta app. Se a ligação estiver errada, pode mudá-la.</p>
+            <button class="ligacao discreta" type="button" data-mudar>Mudar a ligação ao Supabase</button>
+          </div>
+        </div>`);
       const form = el.querySelector('form');
       const alerta = el.querySelector('[role="alert"]');
       const estadoOk = el.querySelector('.aviso-ok');
@@ -290,6 +313,7 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
         const r = await pedir(botao, () => auth.signInWithPassword({ email, password: senha.value }).catch((e) => ({ error: e })));
         if (!r.error && r.data?.session) { resolver(r.data.session); return; }
         alerta.textContent = mensagemEntrada(r.error);
+        verificar(el, r.error);
         // O botão esteve desativado: o foco volta à palavra-passe, pronta a escrever outra vez.
         senha.select();
         return;
@@ -303,7 +327,7 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
         // Com a confirmação ligada, o Supabase responde a um e-mail já registado como a um registo novo
         // (sem identidades e sem e-mail enviado), para não dizer quem tem conta. A app responde igual.
         // O erro "já registado" só chega com a confirmação desligada.
-        if (r.error) { alerta.textContent = mensagemRegisto(r.error); return; }
+        if (r.error) { alerta.textContent = mensagemRegisto(r.error); verificar(el, r.error); return; }
         if (r.data?.session) { resolver(r.data.session); return; }
         mostrarEnviado();
         return;
@@ -311,6 +335,7 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
 
       // Recuperar: a resposta é sempre a mesma (não diz se a conta existe). Só a rede e o limite avisam.
       const r = await pedir(botao, () => auth.resetPasswordForEmail(email, { redirectTo: enderecoDaApp() }).catch((e) => ({ error: e })));
+      verificar(el, r.error);
       if (r.error && (erroDeRedeAuth(r.error) || limite(r.error))) {
         alerta.textContent = erroDeRedeAuth(r.error) ? SEM_LIGACAO : DEMASIADOS;
         return;
