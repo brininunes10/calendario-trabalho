@@ -163,7 +163,7 @@ export function mensagemNovaSenha(error) {
 // ---------- Campos de palavra-passe ----------
 
 // Campo da palavra-passe; com mostrar, leva o botão Mostrar (que mostra todas as do formulário).
-function campoSenha(id, rotulo, autocomplete, { mostrar = false, ajuda = '', enter = 'go' } = {}) {
+export function campoSenha(id, rotulo, autocomplete, { mostrar = false, ajuda = '', enter = 'go' } = {}) {
   const descr = ajuda ? ` aria-describedby="${id}-ajuda"` : '';
   const min = autocomplete === 'new-password' ? ` minlength="${MIN_SENHA}"` : '';
   const input = `<input id="${id}" name="${id}" type="password" autocomplete="${autocomplete}" autocapitalize="none"
@@ -224,7 +224,7 @@ const MODOS = {
     explica: `Escreva o seu e-mail e escolha uma ${PP}.`,
     corpo: () => `${CAMPO_EMAIL('criar-email')}
       ${camposSenhaNova('criar')}
-      <p class="privacidade">Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Para apagar a conta, peça a essa pessoa.</p>
+      <p class="privacidade">Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Pode exportar ou apagar a sua conta nas Definições.</p>
       <button class="botao" type="submit">Criar conta</button>`,
     rodape: '<p class="trocar">Já tem conta? <button class="ligacao" type="button" data-modo="entrar">Entrar</button></p>',
   },

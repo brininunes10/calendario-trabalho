@@ -87,6 +87,15 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
         if (!jaExiste) falhou(error);
       },
 
+      // Exportar os meus dados: o ficheiro de um anexo (Blob).
+      async baixarFicheiro(caminho) {
+        continuar();
+        const { data, error } = await cliente.storage.from(BUCKET).download(caminho);
+        falhou(error);
+        if (!data) throw new Error('ficheiro vazio');
+        return data;
+      },
+
       async urlTemporario(caminho) {
         const { data, error } = await cliente.storage.from(BUCKET).createSignedUrl(caminho, 3600);
         falhou(error);
@@ -100,6 +109,14 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
     ...criarApi(),
     // A mesma ligação com uma paragem própria (sincronização da conta anterior antes de mudar de conta).
     comParagem: (parar) => criarApi(parar),
+
+    // Apagar a minha conta: a Edge Function apagar-conta (supabase/functions) apaga tudo da conta da
+    // sessão; o supabase-js manda o token da sessão. Não se envia nenhum id: o servidor só usa o token.
+    async apagarConta() {
+      const { data, error } = await cliente.functions.invoke('apagar-conta', { method: 'POST' });
+      if (error) throw Object.assign(new Error(error.message ?? String(error)), { causa: error, status: error.context?.status ?? 0 });
+      return data;
+    },
 
     // Cliente de autenticação só em memória (não toca na sessão guardada): a app verifica uma ligação
     // de e-mail com ele e só depois decide se a sessão passa para o cliente principal (app.js).
