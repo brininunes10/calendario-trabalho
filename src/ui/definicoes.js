@@ -1,12 +1,14 @@
-// Definições (spec 9 e 10): por ano (início, férias, transitadas, valor diário, Carnaval), Licenças,
+// Definições (spec 9 e 10): por ano (início, férias, transitadas, valor diário, concelho, Carnaval), Licenças,
 // Pagamentos à parte, Importar Excel, Conta (spec 7.1) e Ligação e sessão.
 
 import { estado, garantirAno } from '../app.js';
 import { configAno } from '../logica/dias.js';
 import { propostaAno } from '../logica/anos.js';
 import { diaDaSemana, intervalo, dataValida } from '../logica/datas.js';
-import { euros, paraCent, dataLonga, diaEMes, MAX_VALOR_DIARIO_CENT, MAX_VALOR_CENT } from '../logica/formato.js';
+import { euros, paraCent, dataLonga, diaEMes, nomeDiaLongo, MAX_VALOR_DIARIO_CENT, MAX_VALOR_CENT } from '../logica/formato.js';
 import { prepararImportacao, folhasValidas } from '../logica/importar-excel.js';
+import { CONCELHOS, concelho as concelhoPorId } from '../logica/concelhos.js';
+import { dataFeriadoMunicipal } from '../logica/feriados.js';
 import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
@@ -28,6 +30,27 @@ const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" 
 const dias = (n) => (n === 1 ? '1 dia' : `${n} dias`);
 const valorEscrito = (cent) => (cent == null ? '' : (cent / 100).toFixed(2).replace('.', ','));
 const inteiro = (s, max) => (/^\d{1,3}$/.test(String(s).trim()) && Number(s) <= max ? Number(s) : null);
+
+// <select> dos 308 concelhos, por distrito/região. Cada opção diz o feriado e o dia nesse ano:
+// 'Porto — São João (24 de junho)'. Vazio = sem feriado municipal.
+const REGIOES = [...new Set(CONCELHOS.map((c) => c.distrito))];
+const nomeRegiao = (d) => (d === 'Açores' ? 'Região Autónoma dos Açores' : d === 'Madeira' ? 'Região Autónoma da Madeira' : `Distrito de ${d}`);
+export const textoConcelho = (c, ano) => `${c.nome} — ${c.feriado} (${diaEMes(dataFeriadoMunicipal(c, ano))})`;
+function ajudaConcelho(id, ano) {
+  const c = concelhoPorId(id);
+  if (!c) return 'O feriado municipal do concelho onde trabalha conta como feriado. Sem concelho, não conta nenhum.';
+  const data = dataFeriadoMunicipal(c, ano);
+  return `Feriado municipal em ${ano}: ${nomeDiaLongo(diaDaSemana(data)).toLowerCase()}, ${diaEMes(data)} (${c.feriado}).`;
+}
+function selectConcelho(id, ano, escolhido, ajuda) {
+  const valor = concelhoPorId(escolhido)?.id ?? '';
+  return `<select id="${id}" name="concelho"${ajuda ? ` aria-describedby="${ajuda}"` : ''}>
+      <option value=""${valor ? '' : ' selected'}>Escolha…</option>
+      ${REGIOES.map((r) => `<optgroup label="${esc(nomeRegiao(r))}">${CONCELHOS.filter((c) => c.distrito === r)
+    .map((c) => `<option value="${c.id}"${c.id === valor ? ' selected' : ''}>${esc(textoConcelho(c, ano))}</option>`).join('')}</optgroup>`).join('')}
+    </select>`;
+}
+
 const ocupar = (botoes, sim) => { for (const b of botoes) { b.setAttribute('aria-busy', String(sim)); b.disabled = sim; } };
 
 // '30 de novembro a 4 de dezembro de 2026'
@@ -37,7 +60,8 @@ export function periodo(inicio, fim) {
 }
 const diasUteis = (inicio, fim) => intervalo(inicio, fim).filter((d) => diaDaSemana(d) < 5).length;
 
-export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
+// foco: 'concelho' leva o foco ao campo do concelho (ligação do Mês).
+export function mostrarDefinicoes(el, { ano: anoPedido, foco } = {}) {
   let ano = anoPedido ?? Number(estado.hoje().slice(0, 4));
   el.innerHTML = `<div class="definicoes" data-pronta="não">
     <header class="topo"><h1 tabindex="-1">Definições</h1></header>
@@ -79,6 +103,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
   // sujo: o formulário do ano tem alterações por guardar (não se redesenha por cima).
   // aviso: "Guardado." sobrevive ao redesenho que se segue a gravar.
   const estadoAno = { sujo: false, aviso: '' };
+  let focarConcelho = foco === 'concelho';
   formAno.addEventListener('input', () => { Object.assign(estadoAno, { sujo: true, aviso: '', avisouPasso: null }); });
   for (const b of raiz.querySelectorAll('.def-ano [data-passo]')) {
     b.addEventListener('click', () => {
@@ -131,6 +156,13 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
     // edição, o formulário fica como está e é redesenhado quando o foco sair (focusout).
     const aEditar = formAno.contains(document.activeElement) && document.activeElement.matches('input, select, textarea');
     if (formAno.dataset.ano !== String(ano) || !(estadoAno.sujo || aEditar)) desenharAno(formAno, ano, ctx, estadoAno, estado.hoje());
+    // Vindo da ligação do Mês: o foco vai uma vez para o concelho, no primeiro desenho que chega ao fim.
+    if (focarConcelho) {
+      focarConcelho = false;
+      const campo = formAno.querySelector('[name="concelho"]');
+      campo.scrollIntoView({ block: 'center' });
+      campo.focus({ preventScroll: true });
+    }
     desenharLicencas(raiz.querySelector('.lista-licencas'), ctx.licencas, anexos);
     desenharPagamentos(raiz.querySelector('.lista-pagamentos'), ctx.pagamentos, ctx.licencas, anexos);
     raiz.dataset.pronta = estado.lido ? 'sim' : 'não';
@@ -180,12 +212,21 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
         <span class="ajuda" id="def-transitadas-ajuda">Por gozar do ano anterior. Usar até 30 de abril.</span>
       </div>
     </div>
+    <div class="campo">
+      <label for="def-concelho">Concelho (feriado municipal)</label>
+      ${selectConcelho('def-concelho', ano, v.concelho, 'def-concelho-ajuda')}
+      <span class="ajuda" id="def-concelho-ajuda">${esc(ajudaConcelho(v.concelho, ano))}</span>
+    </div>
     <label class="caixa"><input type="checkbox" name="carnaval"${v.carnaval ? ' checked' : ''}>Contar o Carnaval como feriado (tolerância de ponto)</label>
     <div class="def-guardar">
       <button type="submit" class="botao" name="guardar">Guardar</button>
       <p class="def-estado" role="status"></p>
     </div>`;
   form.querySelector('.def-estado').textContent = estadoAno.aviso;
+  // No iPhone o nome longo fica cortado no campo: a ajuda diz o feriado e o dia por extenso.
+  form.elements.concelho.addEventListener('change', () => {
+    form.querySelector('#def-concelho-ajuda').textContent = ajudaConcelho(form.elements.concelho.value, ano);
+  });
   if (focado) form.elements[focado]?.focus({ preventScroll: true });
 
   const alerta = form.querySelector('.alerta');
@@ -211,7 +252,7 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
       await estado.sync.aplicar({
         tabela: 'anos',
         tipo: 'upsert',
-        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked },
+        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked, concelho: f.concelho.value || null },
       });
     } catch (erro) {
       console.error(erro);
@@ -564,7 +605,7 @@ function montarImportar(caixa) {
 
   const limpar = () => { folhas = []; previa.innerHTML = ''; input.value = ''; };
 
-  // O resumo de um ano novo acompanha os valores escritos. Só a resposta da última tecla conta
+  // O resumo de um ano novo acompanha os valores escritos (o concelho também: muda os dias úteis). Só a resposta da última tecla conta
   // (estado.ctx() é assíncrono: uma resposta antiga não pode escrever por cima de uma nova).
   let geracao = 0;
   previa.addEventListener('input', async (e) => {
@@ -616,8 +657,9 @@ function montarImportar(caixa) {
     const inicio = f('[name="inicio"]').value;
     const ferias = inteiro(f('[name="ferias"]').value, 99);
     const cent = paraCent(f('[name="valor"]').value);
+    const concelho = f('[name="concelho"]').value || null;
     return {
-      cfg: { ...base, ano, inicio, dias_ferias: ferias, valor_diario_cent: cent },
+      cfg: { ...base, ano, inicio, dias_ferias: ferias, valor_diario_cent: cent, concelho },
       nova: true,
       erro: !dataValida(inicio) || inicio.slice(0, 4) !== String(ano) ? ['inicio', `Escolha a data de início, em ${ano}.`]
         : ferias == null ? ['ferias', 'Escreva os dias de férias, de 0 a 99.']
@@ -642,7 +684,8 @@ function montarImportar(caixa) {
           <div class="campo"><label for="${k}-inicio">Data de início</label><input id="${k}-inicio" name="inicio" type="date" min="${folha.ano}-01-01" max="${folha.ano}-12-31" value="${esc(cfg.inicio)}"></div>
           <div class="campo"><label for="${k}-ferias">Dias de férias</label><input id="${k}-ferias" name="ferias" type="number" inputmode="numeric" min="0" max="99" step="1" value="${cfg.dias_ferias}"></div>
           <div class="campo"><label for="${k}-valor">Valor diário</label><input id="${k}-valor" name="valor" type="text" inputmode="decimal" autocomplete="off" value="${valorEscrito(cfg.valor_diario_cent)}"></div>
-        </div>` : ''}
+        </div>
+        <div class="campo"><label for="${k}-concelho">Concelho (feriado municipal)</label>${selectConcelho(`${k}-concelho`, folha.ano, cfg.concelho)}</div>` : ''}
       </div>`;
     }).join('')}
       <div class="def-sim-nao"><button type="button" class="botao confirmar">${folhas.length === 1 ? 'Importar' : `Importar ${folhas.length} anos`}</button><button type="button" class="botao-sec cancelar">Cancelar</button></div>`;
@@ -677,7 +720,7 @@ function montarImportar(caixa) {
             ops.push({
               tabela: 'anos',
               tipo: 'upsert',
-              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval },
+              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval, concelho: cfg.concelho ?? null },
             });
           }
           for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {

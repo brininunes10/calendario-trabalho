@@ -114,6 +114,8 @@
 }
 .diferenca strong { color: var(--ink); }
 .na-licenca { margin-top: 6px; }
+.sem-concelho { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+.sem-concelho a { color: var(--accent); font-weight: 600; text-underline-offset: 2px; }
 .resumo-ano h2 { font-size: 17px; font-weight: 650; margin-bottom: 8px; }
 
 .botao-sec {

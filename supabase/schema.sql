@@ -72,6 +72,10 @@ alter table public.recibos add column if not exists apagado bool not null defaul
 alter table public.licencas add column if not exists apagado bool not null default false;
 alter table public.pagamentos add column if not exists apagado bool not null default false;
 
+-- Concelho do ano (id de src/logica/concelhos.js, ex.: 'porto'), para o feriado municipal.
+-- Sem concelho (null) não se conta feriado municipal.
+alter table public.anos add column if not exists concelho text;
+
 -- ---------------------------------------------------------------------------
 -- Tabelas só de inserção (registo)
 -- ---------------------------------------------------------------------------

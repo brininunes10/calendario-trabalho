@@ -434,6 +434,28 @@ test('a 320 px a grelha fica dentro da margem de 16 px', async ({ page }) => {
   expect((await dia(page, '2 de novembro').boundingBox()).height).toBeGreaterThanOrEqual(44);
 });
 
+test('ano sem concelho: linha discreta no resumo que leva ao campo nas Definições', async ({ page }) => {
+  await abrir(page);
+  await expect(page.locator('.resumo')).not.toContainText('Escolha o seu concelho');
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    const [a] = (await estado.local.ler('anos')).filter((x) => x.ano === 2026);
+    await estado.sync.aplicar({ tabela: 'anos', tipo: 'upsert', linha: { ...a, concelho: null } });
+  });
+  const linha = page.locator('.resumo .sem-concelho');
+  await expect(linha).toHaveText('Escolha o seu concelho nas Definições para contar o feriado municipal.');
+  // Sem concelho, o 24 de junho é um dia de trabalho.
+  await page.locator('.mes [data-passo="-1"]').click();
+  for (let i = 0; i < 4; i++) await page.locator('.mes [data-passo="-1"]').click();
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-06');
+  await expect(dia(page, '24 de junho')).toHaveAttribute('aria-label', '24 de junho, Trabalho');
+  await linha.getByRole('link', { name: 'Definições' }).click();
+  const campo = page.getByLabel('Concelho (feriado municipal)');
+  await expect(campo).toBeFocused();
+  await expect(campo).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Ano de 2026' })).toBeVisible();
+});
+
 test('ano futuro sem definições: a folha do dia e "Aplicar até…" seguem a grelha (Carnaval do ano anterior)', async ({ page }) => {
   await abrir(page);
   // 2026 com o Carnaval desligado: 2027 (ainda sem linha) herda-o na proposta.

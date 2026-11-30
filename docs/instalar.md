@@ -21,7 +21,7 @@ Nunca escreva neste repositório o endereço do projeto, a chave nem qualquer da
 3. Cole no SQL Editor e carregue em **Run**.
 4. Deve aparecer "Success. No rows returned".
 
-Se tiver de voltar a correr o ficheiro (por exemplo, depois de uma atualização), pode fazê-lo: os dados não se perdem.
+Se tiver de voltar a correr o ficheiro (por exemplo, depois de uma atualização), pode fazê-lo: os dados não se perdem. Numa base criada antes do feriado municipal, correr o ficheiro outra vez acrescenta a coluna `concelho` aos anos, vazia; cada pessoa escolhe depois o seu concelho na app (passo 8).
 
 O que este passo cria:
 
@@ -223,6 +223,7 @@ Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
 3. Entre com o e-mail e a palavra-passe ou, se ainda não tem conta, carregue em **Criar conta** e confirme o e-mail.
 4. Se o aparelho perguntar, aceite guardar a palavra-passe.
 5. No iPhone, abra a app no **Safari** e use **Partilhar** → **Adicionar ao ecrã principal**. A partir daí abre como uma app, também sem rede.
+6. Em **Definições**, no bloco do ano, escolha o **Concelho (feriado municipal)**, o do sítio onde trabalha, e carregue em **Guardar**. Assim o feriado municipal conta como feriado. Enquanto não escolher, o resumo do mês lembra-o. Os anos seguintes ficam com o mesmo concelho.
 
 Para mudar a palavra-passe, abra **Definições** → **Conta** → **Mudar palavra-passe** (precisa de rede). Se a esqueceu, use **Esqueci-me da palavra-passe** no ecrã de entrada.
 

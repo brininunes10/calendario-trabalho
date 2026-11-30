@@ -147,6 +147,41 @@ test('por ano: um redesenho em segundo plano não apaga o que se está a escreve
   await expect(valor).toHaveValue('6,50');
 });
 
+test('concelho do ano: lista por distrito com o feriado; mudar grava e muda o Mês', async ({ page }) => {
+  await abrir(page);
+  const s = secaoAno(page);
+  const campo = s.getByLabel('Concelho (feriado municipal)');
+  await expect(campo).toHaveValue('porto');
+  await expect(campo.locator('option:checked')).toHaveText('Porto — São João (24 de junho)');
+  await expect(campo.locator('optgroup')).toHaveCount(20);
+  await expect(campo.locator('optgroup').first()).toHaveAttribute('label', 'Distrito de Aveiro');
+  await expect(campo.locator('optgroup').last()).toHaveAttribute('label', 'Região Autónoma da Madeira');
+  await expect(campo.locator('option')).toHaveCount(309);
+  await expect(campo.locator('option').first()).toHaveText('Escolha…');
+  // Datas ligadas à Páscoa: as do ano que se está a ver.
+  await expect(campo.locator('option[value="beja"]')).toHaveText('Beja — Quinta-feira da Ascensão (14 de maio)');
+
+  await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: quarta, 24 de junho (São João).');
+  await campo.selectOption('lisboa');
+  await expect(s.locator('#def-concelho-ajuda')).toHaveText('Feriado municipal em 2026: sábado, 13 de junho (Santo António).');
+  await s.getByRole('button', { name: 'Guardar' }).click();
+  await expect(s.locator('[role="status"]')).toHaveText('Guardado.');
+  expect((await ler(page, 'anos')).find((x) => x.ano === 2026).concelho).toBe('lisboa');
+
+  await page.evaluate(async () => (await import('/src/app.js')).irPara('mes', { ano: 2026, mes: 6 }));
+  await expect(page.locator('.grelha')).toHaveAttribute('data-mes', '2026-06');
+  await expect(page.locator('.grelha button[aria-label^="24 de junho,"]')).toHaveAttribute('aria-label', '24 de junho, Trabalho');
+  await expect(page.locator('.grelha button[aria-label^="13 de junho,"]')).toHaveAttribute('aria-label', '13 de junho, Feriado, Santo António (Lisboa)');
+  await expect(page.locator('.resumo')).not.toContainText('Escolha o seu concelho');
+
+  // Sem concelho: sem feriado municipal.
+  await irParaDefinicoes(page);
+  await secaoAno(page).getByLabel('Concelho (feriado municipal)').selectOption('');
+  await expect(secaoAno(page).locator('#def-concelho-ajuda')).toHaveText('O feriado municipal do concelho onde trabalha conta como feriado. Sem concelho, não conta nenhum.');
+  await secaoAno(page).getByRole('button', { name: 'Guardar' }).click();
+  await expect.poll(async () => (await ler(page, 'anos')).find((x) => x.ano === 2026).concelho).toBeNull();
+});
+
 test('ano futuro (2027 visto em 2026): proposta calculada na hora, sem gravar', async ({ page }) => {
   await abrir(page);
   expect((await ler(page, 'anos')).map((a) => a.ano)).toEqual([2026]);
@@ -171,7 +206,7 @@ test('abrir um ano já começado sem linha (2027, em janeiro de 2027) cria-o com
   const s = secaoAno(page);
   await expect(s.getByRole('heading', { name: 'Ano de 2027' })).toBeVisible();
   await expect.poll(async () => (await ler(page, 'anos')).find((a) => a.ano === 2027)).toMatchObject({
-    inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600, carnaval: true,
+    inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600, carnaval: true, concelho: 'porto',
   });
   await expect(s.getByLabel('Férias transitadas')).toHaveValue('14');
   await expect(s).not.toContainText('ainda não tem definições');
@@ -310,6 +345,10 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   await expect(r2027.getByLabel('Data de início')).toHaveValue('2027-01-01');
   await expect(r2027.getByLabel('Dias de férias')).toHaveValue('22');
   await expect(r2027.getByLabel('Valor diário')).toHaveValue('6,00');
+  // Concelho: o de 2026 (Porto); pode mudar-se, e o resumo acompanha.
+  const concelho2027 = r2027.getByLabel('Concelho (feriado municipal)');
+  await expect(concelho2027).toHaveValue('porto');
+  await concelho2027.selectOption('lisboa');
   const antes = await r2027.locator('.importar-resumo').textContent();
   expect(antes).toMatch(/^2027: 2 dias de trabalho, 0 de férias, 0 de licença · subsídio \d+,\d\d\s€$/);
   await r2027.getByLabel('Valor diário').fill('5');
@@ -323,7 +362,7 @@ test('importar Excel: resumo antes de gravar, Confirmar grava, outra vez não du
   expect(dias.find((d) => d.data === '2026-11-30').tipo).toBe('ferias');
   expect(dias.find((d) => d.data === '2026-06-01').tipo).toBe('licenca');
   expect(dias.find((d) => d.data === '2027-01-04').tipo).toBe('trabalho');
-  expect((await ler(page, 'anos')).find((a) => a.ano === 2027)).toMatchObject({ inicio: '2027-01-01', dias_ferias: 22, valor_diario_cent: 500 });
+  expect((await ler(page, 'anos')).find((a) => a.ano === 2027)).toMatchObject({ inicio: '2027-01-01', dias_ferias: 22, valor_diario_cent: 500, concelho: 'lisboa' });
   const hora = (await ler(page, 'dias')).find((d) => d.data === '2026-11-30').atualizado_em;
 
   // Outra vez o mesmo ficheiro: nada de novo (escreve por data).

@@ -204,12 +204,31 @@ test('apagar um dia marca-o e versão do servidor substitui a local', async () =
   await expect(sync.aplicar({ tabela: 'dias', tipo: 'delete', linha: { data: '2026-01-01' } })).rejects.toThrow(/nada para apagar/);
 });
 
+test('o concelho do ano vai e volta: aparelho, servidor e outro aparelho', async () => {
+  const servidor = comRede(criarDemo());
+  const a = criarSync(await nova(), servidor);
+  await a.sincronizar();
+  const linha = { ano: 2027, inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, concelho: 'lisboa' };
+  await a.aplicar({ tabela: 'anos', tipo: 'upsert', linha });
+  await a.sincronizar();
+  expect((await servidor.puxar()).tabelas.anos.find((x) => x.ano === 2027).concelho).toBe('lisboa');
+  const outro = await nova();
+  await criarSync(outro, servidor).sincronizar();
+  const ctx = await ctxDe(outro);
+  expect(ctx.anos.get(2027).concelho).toBe('lisboa');
+  expect(ctx.anos.get(2026).concelho).toBe('porto');
+  // Sem concelho (null) também se guarda.
+  await a.aplicar({ tabela: 'anos', tipo: 'upsert', linha: { ...linha, concelho: null } });
+  await a.sincronizar();
+  expect((await servidor.puxar()).tabelas.anos.find((x) => x.ano === 2027).concelho).toBeNull();
+});
+
 test('demo + ctxDe dá o calendário sintético', async () => {
   const local = await nova();
   const sync = criarSync(local, criarDemo());
   await sync.sincronizar();
   const ctx = await ctxDe(local);
-  expect(ctx.anos.get(2026)).toMatchObject({ inicio: '2026-03-02', dias_ferias: 20, valor_diario_cent: 600, carnaval: true });
+  expect(ctx.anos.get(2026)).toMatchObject({ inicio: '2026-03-02', dias_ferias: 20, valor_diario_cent: 600, carnaval: true, concelho: 'porto' });
   expect(ctx.recibos.get('2026-03')).toEqual({ dias_pagos: 22, valor_cent: 13200 });
   for (let m = 1; m <= 12; m++) expect(totaisMes(2026, m, ctx, '2026-11-27')).toEqual(totaisMes(2026, m, sintetico, '2026-11-27'));
   expect(totaisAno(2026, ctx, '2026-11-27')).toEqual(totaisAno(2026, sintetico, '2026-11-27'));
