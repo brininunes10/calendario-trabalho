@@ -28,7 +28,7 @@ Quem usa: uma só pessoa. Quem vê as exportações: a própria pessoa e, se nec
 
 **Não-objetivos**
 - Contar horas ou banco de horas (as horas nas notas são registo, não entram em contas).
-- Várias pessoas, partilha, papéis.
+- Partilha de dados entre pessoas e papéis (cada pessoa só vê os seus dados).
 - Ler recibos automaticamente (OCR).
 - Notificações.
 
@@ -139,9 +139,22 @@ Todas as tabelas têm `user_id` e regras de acesso (RLS) "só o próprio".
 - Primeiro arranque: ecrã "Ligar ao Supabase" pede o endereço do projeto e a chave pública; ficam no aparelho (localStorage).
   Alternativa: uma ligação de configuração com os dois valores no fragmento `#` (nunca vai para o servidor nem para o repositório).
 - Entrada com **email e palavra-passe** (`signInWithPassword`), sem registo na app: a conta cria-se no painel do Supabase. O Supabase deixou de permitir editar os modelos de email sem SMTP próprio, por isso o código de 6 dígitos não pode ser enviado.
-- Depois de criar a conta, desligar os registos novos no painel do Supabase (passo do guia de instalação).
+- (Substituído por 7.1: registos abertos com confirmação por email.)
 - `.gitignore` exclui `*.xlsx`, `*.pdf`, qualquer ficheiro de dados e a pasta de testes privados.
 - Pedido automático a cada 3 dias (GitHub Actions, com endereço e chave nos segredos do repositório) para o projeto não entrar em pausa.
+
+### 7.1 Várias pessoas (decisão de 30/11/2026)
+
+A pessoa decidiu abrir a app a colegas: **qualquer pessoa pode criar conta** com email e palavra-passe.
+- Ecrã de entrada com três modos: **Entrar**, **Criar conta** (`signUp`, com confirmação por email) e **Esqueci-me da palavra-passe**
+  (`resetPasswordForEmail`). A ligação de recuperação abre a app no modo **Nova palavra-passe** (`updateUser`).
+- **Definições → Conta:** mostrar o email da sessão e **Mudar palavra-passe**.
+- Os emails saem por um serviço SMTP próprio configurado no Supabase (o envio incluído só chega à equipa do projeto);
+  modelos de email em português.
+- Aviso claro no ecrã **Criar conta**: os dados ficam no projeto Supabase de quem gere a app, que os consegue ver no painel;
+  apagar a conta é pedido a essa pessoa.
+- Isolamento: as regras de acesso já existentes (cada linha só para `auth.uid()`) separam as pessoas; nada muda no esquema.
+- Alternativas consideradas: só por convite (contas criadas no painel; sem email) e limitar ao domínio da empresa — a pessoa preferiu registo aberto.
 
 ## 8. Funcionar sem rede
 
