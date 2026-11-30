@@ -13,8 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icones/icone-180.png">
   <link rel="stylesheet" href="estilos/tokens.css">
   <link rel="stylesheet" href="estilos/pagina.css">
+  <script src="src/pagina.js" defer></script>
 </head>
 <body>
+  <div class="progresso" id="progresso" aria-hidden="true"></div>
   <header class="pag-topo">
     <div class="largura">
       <a class="pag-marca" href="./"><img src="icones/icone.svg" alt="" width="32" height="32">Calendário</a>
@@ -30,7 +32,7 @@
       <p class="lead">O Calendário guarda o seu calendário de trabalho. Aqui está o que se guarda, onde fica, quem vê e como o leva consigo ou apaga. Última atualização: novembro de 2026.</p>
     </div>
 
-    <section aria-label="O que nunca fazemos">
+    <section class="revela" aria-label="O que nunca fazemos">
       <ul class="nao">
         <li><span class="certo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><b>Sem publicidade</b><span>Nem anúncios, nem perfis.</span></div></li>
         <li><span class="certo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span><div><b>Dados não vendidos</b><span>Nem partilhados com ninguém.</span></div></li>
@@ -42,15 +44,15 @@
       <div class="destaque"><p><b>Quem está por trás.</b> O Calendário é uma app do <a href="https://mealheiroapp.pt">Mealheiro</a>, gerida por uma pessoa, a título particular, e não por uma empresa. Para qualquer pedido sobre os seus dados, escreva para <a href="mailto:suporte@mealheiroapp.pt">suporte@mealheiroapp.pt</a>.</p></div>
     </section>
 
-    <section id="onde" aria-labelledby="onde-t">
+    <section class="revela" id="onde" aria-labelledby="onde-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.6 3.5 5.4 3.5 8.5s-1.1 5.9-3.5 8.5c-2.4-2.6-3.5-5.4-3.5-8.5s1.1-5.9 3.5-8.5z"/></svg></span><h2 id="onde-t">Onde fica</h2></div>
         <p class="resumo">Do seu aparelho para uma base de dados na <b>União Europeia</b>, e daí só para os seus outros aparelhos.</p>
         <div class="caminho" aria-hidden="true">
           <div class="no"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></div><b>O seu aparelho</b><span>uma cópia, para funcionar sem rede</span></div>
-          <div class="fio"></div>
+          <div class="fio"><i></i><i></i><i></i></div>
           <div class="no ue"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="6" rx="7" ry="2.6"/><path d="M5 6v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V6M5 12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/></svg></div><b>Supabase · Irlanda</b><span>base de dados e anexos, na UE</span></div>
-          <div class="fio"></div>
+          <div class="fio"><i></i><i></i><i></i></div>
           <div class="no"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20h6M12 17v3"/></svg></div><b>Os seus aparelhos</b><span>só com a sua conta</span></div>
         </div>
         <details class="tudo"><summary>Ler tudo sobre onde fica</summary><div><ul>
@@ -61,7 +63,7 @@
       </div>
     </section>
 
-    <section id="guarda" aria-labelledby="guarda-t">
+    <section class="revela" id="guarda" aria-labelledby="guarda-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span><h2 id="guarda-t">O que se guarda</h2></div>
         <p class="resumo">O que regista na app e o mínimo para saber quem é.</p>
@@ -78,7 +80,7 @@
       </div>
     </section>
 
-    <section id="quem" aria-labelledby="quem-t">
+    <section class="revela" id="quem" aria-labelledby="quem-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg></span><h2 id="quem-t">Quem vê</h2></div>
         <p class="resumo">Só a sua conta vê o que regista. <b>Quem gere o Calendário não consulta os seus dados.</b></p>
@@ -95,21 +97,21 @@
       </div>
     </section>
 
-    <section id="serve" aria-labelledby="serve-t">
+    <section class="revela" id="serve" aria-labelledby="serve-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg></span><h2 id="serve-t">Para que serve</h2></div>
         <p class="resumo">Só para o Calendário funcionar: mostrar o seu calendário, tê-lo igual em todos os seus aparelhos e enviar os e-mails da conta. Não há anúncios, perfis nem análise para terceiros.</p>
       </div>
     </section>
 
-    <section id="tempo" aria-labelledby="tempo-t">
+    <section class="revela" id="tempo" aria-labelledby="tempo-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><h2 id="tempo-t">Por quanto tempo</h2></div>
         <p class="resumo">Enquanto tiver conta. As notas e os anexos são um registo: depois de guardados, não se alteram nem se apagam um a um (cada alteração cria uma versão nova). Tudo é apagado quando apaga a conta.</p>
       </div>
     </section>
 
-    <section id="direitos" aria-labelledby="direitos-t">
+    <section class="revela" id="direitos" aria-labelledby="direitos-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16M7 20h10M5 8h14M5 8l-2.5 6a3 3 0 0 0 5 0zM19 8l-2.5 6a3 3 0 0 0 5 0z"/></svg></span><h2 id="direitos-t">Os seus direitos</h2></div>
         <p class="resumo">Pode levar, corrigir e apagar os seus dados, tudo dentro da app.</p>
@@ -129,14 +131,14 @@
       </div>
     </section>
 
-    <section id="aparelho" aria-labelledby="aparelho-t">
+    <section class="revela" id="aparelho" aria-labelledby="aparelho-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/></svg></span><h2 id="aparelho-t">Neste aparelho</h2></div>
         <p class="resumo">O Calendário não usa cookies. Guarda no armazenamento do navegador apenas a sua sessão, uma cópia dos dados para abrir sem rede e as alterações feitas sem rede até seguirem para o servidor. Ao terminar sessão, tudo isto é apagado deste aparelho.</p>
       </div>
     </section>
 
-    <section class="fim" aria-labelledby="fim-t">
+    <section class="fim revela" aria-labelledby="fim-t">
       <h2 id="fim-t">Dúvidas sobre os seus dados?</h2>
       <p>Escreva para <a href="mailto:suporte@mealheiroapp.pt">suporte@mealheiroapp.pt</a> ou use Definições → Sobre → Comentários e sugestões.</p>
       <p><a class="pag-botao" href="./">Abrir o Calendário</a></p>

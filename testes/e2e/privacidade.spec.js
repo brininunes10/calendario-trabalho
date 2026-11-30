@@ -33,3 +33,22 @@ test('aviso de privacidade: as imagens carregam', async ({ page }) => {
   const naoCarregadas = await page.evaluate(() => [...document.images].filter((i) => !i.naturalWidth).map((i) => i.src));
   expect(naoCarregadas).toEqual([]);
 });
+
+test('aviso de privacidade: as secções entram ao deslizar e a barra mostra o que já se leu', async ({ page }) => {
+  await page.goto('/privacidade.html');
+  await expect(page.locator('html')).toHaveClass(/anima/);
+  const ultima = page.locator('.revela').last();
+  await expect(ultima).not.toHaveClass(/visto/);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(ultima).toHaveClass(/visto/);
+  await expect(ultima).toHaveCSS('opacity', '1');
+  await expect.poll(() => page.locator('#progresso').evaluate((b) => getComputedStyle(b).transform)).toBe('matrix(1, 0, 0, 1, 0, 0)');
+});
+
+test('aviso de privacidade: com "reduzir movimento" tudo aparece logo', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/privacidade.html');
+  await expect(page.locator('html')).not.toHaveClass(/anima/);
+  for (const sec of await page.locator('.revela').all()) await expect(sec).toHaveClass(/visto/);
+  await expect(page.locator('.revela').last()).toHaveCSS('opacity', '1');
+});
