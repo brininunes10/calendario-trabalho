@@ -3,10 +3,10 @@
 // ?demo                → dados inventados, sem rede e sem configuração (base própria no aparelho)
 // ?hoje=AAAA-MM-DD     → fixa o dia de hoje (demonstração e capturas)
 // #config=<base64>     → {url, chave} do Supabase; guarda-se e sai logo da barra de endereço
-// #access_token=…&type=signup|recovery, #error=…, ?code=…
+// #token_hash=…&type=email|recovery, #access_token=…&type=signup|recovery, #error=…
 //                      → ligações dos e-mails do Supabase (confirmar conta, recuperar a palavra-passe):
-//                        guardam-se no aparelho, saem logo da barra de endereço e usam-se depois de
-//                        haver configuração (ver ligacaoDoEndereco)
+//                        guardam-se neste separador, saem logo da barra de endereço e usam-se depois
+//                        de haver configuração (ver ligacaoDoEndereco)
 
 import { abrir, apagarBase } from './dados/local.js';
 import { criarSync, ctxDe } from './dados/sync.js';
@@ -16,14 +16,14 @@ import { mostrarMes as desenharMes } from './ui/mes.js';
 import { mostrarAno as desenharAno } from './ui/ano.js';
 import { mostrarNotas } from './ui/notas.js';
 import { mostrarDefinicoes } from './ui/definicoes.js';
-import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, configValida, erroDeRedeAuth } from './ui/entrar.js';
+import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, mostrarContinuarLigacao, mostrarOutraConta, configValida, erroDeRedeAuth } from './ui/entrar.js';
 import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
 
 const CONFIG = 'ponto-config';
 const SESSAO = 'ponto-sessao'; // a mesma chave que o remoto.js dá ao supabase-js
 const DONO = 'ponto-dono'; // user_id de quem é a cópia local (as chaves locais não o têm)
-const LIGACAO = 'ponto-ligacao'; // ligação de um e-mail do Supabase à espera de ser usada
+const LIGACAO = 'ponto-ligacao'; // ligação de um e-mail à espera de ser usada (sessionStorage: só este separador)
 const NOVA_SENHA = 'ponto-nova-senha'; // user_id que abriu uma ligação de recuperação e ainda não mudou a palavra-passe
 const LIGACAO_VALIDADE_MS = 60 * 60 * 1000; // os tokens da ligação duram uma hora
 const BASE = 'ponto';
@@ -64,6 +64,8 @@ export const estado = {
   // Envia a fila e lê o servidor; atualiza o aviso do cabeçalho. Os ecrãs chamam isto depois de gravar.
   sincronizar: async () => {
     if (!estado.sync) return { enviadas: 0, falhadas: 0 };
+    // Nunca enviar a fila de uma conta com a sessão de outra.
+    if (contaMudou()) { location.reload(); return { enviadas: 0, falhadas: 0 }; }
     let r = await estado.sync.sincronizar();
     // Um pedido feito a meio de outra sincronização junta-se a ela; o que entrou na fila entretanto vai agora.
     if (!r.falhadas && estado.sync.pendentes() > 0) r = await estado.sync.sincronizar();
@@ -108,6 +110,8 @@ export async function garantirAno(ano) {
 const lerJson = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const idGuardado = () => lerJson(SESSAO)?.user?.id ?? null;
 const semLigacao = () => globalThis.navigator?.onLine === false;
+// A sessão guardada já não é da conta dona da cópia local (mudou noutro separador ou acabou).
+const contaMudou = () => !demo && idGuardado() !== localStorage.getItem(DONO);
 
 // Há sessão? Só um "não" do servidor conta (sem rede, o supabase-js também diz que não há).
 async function sessaoPerdida() {
@@ -141,62 +145,102 @@ function configDoFragmento() {
   }
 }
 
-// Ligações dos e-mails do Supabase (fluxo implícito: tokens no fragmento; erros também no fragmento;
-// ?code= se o projeto usar PKCE). O supabase-js não as lê sozinho (detectSessionInUrl: false, em
-// remoto.js): a app guarda-as no aparelho e tira-as logo da barra de endereço. Ficam à espera se
-// ainda não houver configuração (o Safari do iPhone pode nunca ter aberto a ligação #config=),
-// mesmo que a configuração chegue noutro separador.
+// Ligações dos e-mails do Supabase. Os modelos do docs/instalar.md mandam #token_hash=…&type=…
+// (usado só depois de a pessoa carregar em Continuar: os verificadores de ligações dos e-mails de
+// empresa não o gastam); os modelos de origem mandam #access_token=…&refresh_token=…&type=…; os erros
+// vêm como #error_code=…&error_description=…. O supabase-js não as lê sozinho
+// (detectSessionInUrl: false, em remoto.js). A app tira-as logo da barra de endereço e guarda-as no
+// sessionStorage: ficam à espera neste separador se ainda não houver configuração (o Safari do iPhone
+// pode nunca ter aberto a ligação #config=) e desaparecem quando o separador fecha.
+const CHAVES_LIGACAO = ['access_token', 'token_hash', 'error_code', 'error_description'];
+const EXPIROU = 'A ligação do e-mail expirou ou já foi usada. Peça outra.';
+const guardaLigacao = {
+  ler: () => { try { return JSON.parse(sessionStorage.getItem(LIGACAO)); } catch { return null; } },
+  gravar: (v) => { try { sessionStorage.setItem(LIGACAO, JSON.stringify(v)); } catch { /* sem armazenamento: perde-se */ } },
+  apagar: () => { try { sessionStorage.removeItem(LIGACAO); } catch { /* idem */ } },
+};
+const fragmentoDeLigacao = () => {
+  if (!location.hash.startsWith('#') || location.hash.startsWith('#config=')) return null;
+  const f = new URLSearchParams(location.hash.slice(1));
+  return CHAVES_LIGACAO.some((k) => f.has(k)) ? f : null;
+};
+
 function ligacaoDoEndereco() {
-  const fragmento = location.hash.startsWith('#') && !location.hash.startsWith('#config=')
-    ? new URLSearchParams(location.hash.slice(1)) : null;
-  const deEmail = fragmento && ['access_token', 'error', 'error_code', 'error_description'].some((k) => fragmento.has(k));
-  const pesquisa = new URLSearchParams(location.search);
-  const code = pesquisa.get('code');
-  if (!deEmail && !code) return;
-  let dados;
-  if (deEmail) {
-    dados = Object.fromEntries(['access_token', 'refresh_token', 'type', 'error', 'error_code', 'error_description']
-      .filter((k) => fragmento.has(k)).map((k) => [k, fragmento.get(k)]));
-  } else {
-    dados = { code };
-    pesquisa.delete('code');
-  }
-  const resto = pesquisa.toString();
-  history.replaceState(null, '', location.pathname + (resto ? `?${resto}` : ''));
-  if (demo) return;
-  localStorage.setItem(LIGACAO, JSON.stringify({ ...dados, guardada: Date.now() }));
+  const f = fragmentoDeLigacao();
+  if (!f) return;
+  const dados = Object.fromEntries([...CHAVES_LIGACAO, 'refresh_token', 'type'].filter((k) => f.has(k)).map((k) => [k, f.get(k)]));
+  history.replaceState(null, '', location.pathname + location.search);
+  if (!demo) guardaLigacao.gravar({ ...dados, guardada: Date.now() });
 }
 
 function ligacaoPendente() {
-  const l = lerJson(LIGACAO);
+  const l = guardaLigacao.ler();
   if (l && Date.now() - Number(l.guardada) < LIGACAO_VALIDADE_MS) return l;
-  localStorage.removeItem(LIGACAO);
+  guardaLigacao.apagar();
   return null;
 }
 
-// Usa a ligação guardada. Devolve { aviso, erro } para o ecrã Entrar e { avisoApp } para a app.
-// Sem rede, fica guardada para a próxima vez.
-async function usarLigacao(auth, l) {
+// Tenta enviar as alterações por enviar da conta atual (no máximo 10 s); devolve quantas ficaram.
+async function enviarFila(local, remoto) {
+  const s = criarSync(local, remoto);
+  await s.pronto;
+  await Promise.race([s.sincronizar().catch(() => {}), new Promise((r) => { setTimeout(r, 10000); })]);
+  return (await local.fila()).length;
+}
+
+// Usa a ligação guardada. Devolve { aviso, erro } (ecrã Entrar ou, com sessão, mensagem na app) e
+// { avisoApp }. A ligação é verificada num cliente só em memória: a sessão guardada não muda enquanto
+// não se sabe de que conta é. Se for de outra conta (sessão aberta ou alterações por enviar de outra
+// pessoa), pergunta antes de mudar e deixa enviar primeiro. Sem rede, fica para a próxima vez.
+async function usarLigacao(remoto, l) {
   const tipo = l.type ?? '';
-  if (l.error || l.error_code || l.error_description) {
-    localStorage.removeItem(LIGACAO);
-    return { erro: 'A ligação do e-mail expirou ou já foi usada. Peça outra.' };
-  }
-  const r = l.code
-    ? await auth.exchangeCodeForSession(l.code).catch((e) => ({ error: e }))
-    : await auth.setSession({ access_token: l.access_token, refresh_token: l.refresh_token }).catch((e) => ({ error: e }));
+  if (l.error_code || l.error_description) { guardaLigacao.apagar(); return { erro: EXPIROU }; }
+  if (l.token_hash && !(await mostrarContinuarLigacao(raiz, { tipo }))) { guardaLigacao.apagar(); return {}; }
+  const temp = remoto.authTemporario();
+  const r = await (l.token_hash
+    ? temp.verifyOtp({ token_hash: l.token_hash, type: tipo })
+    : temp.setSession({ access_token: l.access_token, refresh_token: l.refresh_token })).catch((e) => ({ error: e }));
   if (r.error && erroDeRedeAuth(r.error)) return { erro: 'Sem ligação. Para usar a ligação do e-mail, abra a app quando tiver rede.' };
-  localStorage.removeItem(LIGACAO);
-  const sessao = r.data?.session;
-  if (r.error || !sessao) {
-    // O servidor confirma a conta antes de voltar à app: mesmo sem sessão, a conta ficou confirmada.
-    if (l.code) return { aviso: 'Se abriu a ligação de confirmação, a conta já está confirmada. Entre com o e-mail e a palavra-passe.' };
-    if (tipo === 'signup') return { aviso: 'Conta confirmada. Já pode entrar.' };
+  guardaLigacao.apagar();
+  const nova = r.data?.session;
+  if (r.error || !nova) {
+    // Nas ligações de origem o servidor confirma a conta antes de voltar à app: mesmo sem sessão,
+    // a conta ficou confirmada.
+    if (!l.token_hash && tipo === 'signup') return { aviso: 'Conta confirmada. Já pode entrar.' };
     if (tipo === 'recovery') return { erro: 'A ligação para mudar a palavra-passe expirou ou já foi usada. Peça outra em «Esqueci-me da palavra-passe».' };
-    return { erro: 'A ligação do e-mail expirou ou já foi usada. Peça outra.' };
+    return { erro: EXPIROU };
   }
-  if (tipo === 'recovery') localStorage.setItem(NOVA_SENHA, sessao.user?.id ?? '');
-  return tipo === 'signup' ? { avisoApp: 'Conta confirmada.' } : {};
+  const id = nova.user?.id ?? null;
+  const atual = idGuardado();
+  const dono = localStorage.getItem(DONO);
+  if ((atual && atual !== id) || (dono && dono !== id)) {
+    let local = null;
+    let pendentes = 0;
+    if (dono && dono !== id) {
+      try { local = await abrir(BASE); pendentes = (await local.fila()).length; } catch (erro) { console.error(erro); }
+    }
+    let escolha = 'mudar';
+    if ((atual && atual !== id) || pendentes > 0) {
+      escolha = await mostrarOutraConta(raiz, {
+        emailNovo: nova.user?.email ?? '',
+        emailAtual: atual ? lerJson(SESSAO)?.user?.email ?? '' : '',
+        pendentes,
+        // Só se pode enviar com a sessão da conta dona das alterações.
+        enviar: local && atual && atual === dono ? () => enviarFila(local, remoto) : null,
+      });
+    }
+    try { local?.fechar(); } catch { /* já fechada */ }
+    if (escolha !== 'mudar') {
+      return { aviso: 'A ligação do e-mail não foi usada. Para mudar de conta, termine primeiro a sessão nas Definições e peça outra ligação.' };
+    }
+  }
+  const r2 = await remoto.cliente.auth.setSession({ access_token: nova.access_token, refresh_token: nova.refresh_token })
+    .catch((e) => ({ error: e }));
+  if (r2.error || !r2.data?.session) {
+    return { erro: erroDeRedeAuth(r2.error) ? 'Sem ligação. Tente outra vez quando tiver rede.' : EXPIROU };
+  }
+  if (tipo === 'recovery') localStorage.setItem(NOVA_SENHA, id ?? '');
+  return ['signup', 'email'].includes(tipo) ? { avisoApp: 'Conta confirmada.' } : {};
 }
 
 // ---------- Arranque ----------
@@ -211,7 +255,7 @@ async function arrancar() {
   // Uma ligação (de configuração ou de um e-mail) aberta com a app já aberta neste separador só muda
   // o #: recarrega para a tratar desde o início.
   addEventListener('hashchange', () => {
-    if (/^#(config=|.*(access_token|error_code|error)=)/.test(location.hash)) location.reload();
+    if (location.hash.startsWith('#config=') || fragmentoDeLigacao()) location.reload();
   });
 
   if (demo) {
@@ -244,7 +288,7 @@ async function arrancar() {
       let entrada = {};
       const pendente = semLigacao() ? null : ligacaoPendente();
       if (pendente) {
-        entrada = await usarLigacao(auth, pendente);
+        entrada = await usarLigacao(estado.remoto, pendente);
         if (entrada.avisoApp) avisoApp = entrada.avisoApp;
       }
       // Sem rede e com sessão guardada: segue para a app com o que está no aparelho. Com o token
@@ -268,6 +312,8 @@ async function arrancar() {
             continue;
           }
         }
+        // Com sessão, o que a ligação tinha para dizer aparece na app.
+        if (!avisoApp) avisoApp = entrada.erro || entrada.aviso || '';
         dono = id;
         break;
       }
@@ -290,6 +336,12 @@ async function arrancar() {
     if (dono && antes && antes !== dono) await apagarBase(BASE);
     if (dono) localStorage.setItem(DONO, dono);
     estado.local = await abrir(BASE);
+    // Outro separador mudou de conta (ligação de outra conta, entrar com outra conta) ou terminou a
+    // sessão: o supabase-js deste separador já usa essa sessão, por isso pára tudo e recarrega
+    // (o arranque decide de quem é a cópia local ou volta a Entrar).
+    addEventListener('storage', (e) => {
+      if ((e.key === SESSAO || e.key === null) && contaMudou()) location.reload();
+    });
   }
 
   estado.sync = criarSync(estado.local, estado.remoto);

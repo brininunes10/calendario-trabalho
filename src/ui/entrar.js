@@ -300,12 +300,10 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
         if (v.erro) { alerta.textContent = v.erro; v.campo.focus(); return; }
         const r = await pedir(botao, () => auth.signUp({ email, password: v.senha, options: { emailRedirectTo: enderecoDaApp() } })
           .catch((e) => ({ error: e })));
-        // Com a confirmação ligada, uma conta que já existe vem disfarçada: sem identidades.
-        const jaExiste = !r.error && r.data?.user && Array.isArray(r.data.user.identities) && r.data.user.identities.length === 0;
-        if (r.error || jaExiste) {
-          alerta.textContent = mensagemRegisto(r.error ?? { code: 'user_already_exists' });
-          return;
-        }
+        // Com a confirmação ligada, o Supabase responde a um e-mail já registado como a um registo novo
+        // (sem identidades e sem e-mail enviado), para não dizer quem tem conta. A app responde igual.
+        // O erro "já registado" só chega com a confirmação desligada.
+        if (r.error) { alerta.textContent = mensagemRegisto(r.error); return; }
         if (r.data?.session) { resolver(r.data.session); return; }
         mostrarEnviado();
         return;
@@ -325,7 +323,8 @@ export function mostrarEntrar(raiz, auth, { aviso = '', erro = '' } = {}) {
         <h1 tabindex="-1">Veja o seu e-mail</h1>
         <p class="explica" role="status"></p>
         <div class="secundarias"><button class="ligacao" type="button" data-modo="entrar">Voltar a Entrar</button></div>`);
-      el.querySelector('.explica').textContent = `Enviámos um e-mail para ${email}. Abra a ligação para confirmar a conta e depois entre aqui.`;
+      el.querySelector('.explica').textContent = `Enviámos um e-mail para ${email}. Abra a ligação para confirmar a conta e depois entre aqui. `
+        + 'Se não chegar nenhum e-mail, talvez já tenha conta: entre ou recupere a palavra-passe.';
       el.querySelector('[data-modo]').addEventListener('click', () => abrirModo('entrar', { focar: 'titulo' }));
       el.querySelector('h1').focus({ preventScroll: true });
     }
@@ -370,5 +369,68 @@ export function mostrarNovaSenha(raiz, auth, { email = '' } = {}) {
       form.querySelector('#repor-nova').select();
     });
     form.querySelector('#repor-nova').focus({ preventScroll: true });
+  });
+}
+
+// Ligação com token_hash: só se usa depois de a pessoa carregar em Continuar (os verificadores de
+// ligações dos e-mails de empresa abrem a página mas não carregam no botão). Resolve true ou false.
+export function mostrarContinuarLigacao(raiz, { tipo = '' } = {}) {
+  return new Promise((resolver) => {
+    const titulo = tipo === 'recovery' ? `Mudar a ${PP}` : ['email', 'signup'].includes(tipo) ? 'Confirmar a conta' : 'Ligação do e-mail';
+    const el = caixa(raiz, `
+      <h1 tabindex="-1">${titulo}</h1>
+      <p class="explica">Carregue em Continuar para usar a ligação que recebeu por e-mail.</p>
+      <button class="botao" type="button" data-continuar>Continuar</button>
+      <div class="secundarias"><button class="ligacao" type="button" data-agora-nao>Agora não</button></div>`);
+    const continuar = el.querySelector('[data-continuar]');
+    continuar.addEventListener('click', () => { ocupado(continuar, true); resolver(true); });
+    el.querySelector('[data-agora-nao]').addEventListener('click', () => resolver(false));
+    el.querySelector('h1').focus({ preventScroll: true });
+  });
+}
+
+const alteracoes = (n) => (n === 1 ? '1 alteração' : `${n} alterações`);
+
+// A ligação é de outra conta e há uma sessão aberta ou alterações por enviar de outra pessoa.
+// Nada muda até a pessoa escolher. enviar(): tenta enviar a fila e devolve quantas ficaram (null se
+// não se pode enviar, por falta da sessão da conta dona). Resolve 'mudar' ou 'cancelar'.
+export function mostrarOutraConta(raiz, { emailNovo = '', emailAtual = '', pendentes = 0, enviar = null } = {}) {
+  return new Promise((resolver) => {
+    const el = caixa(raiz, `
+      <h1 tabindex="-1">Esta ligação é de outra conta</h1>
+      <p class="explica">A ligação é da conta <b>${esc(emailNovo)}</b>.
+        ${emailAtual ? `Neste aparelho está aberta a sessão de <b>${esc(emailAtual)}</b>.` : 'Neste aparelho há dados de outra conta.'}</p>
+      ${pendentes ? `<p class="aviso-pendentes">Há ${alteracoes(pendentes)} por enviar da conta atual.</p>` : ''}
+      <p class="alerta" role="alert"></p>
+      <button class="botao" type="button" data-principal></button>
+      <button class="botao-sec perigo" type="button" data-perder hidden>Mudar e perder as alterações</button>
+      <div class="secundarias"><button class="ligacao" type="button" data-cancelar>Cancelar</button></div>`);
+    const principal = el.querySelector('[data-principal]');
+    const perder = el.querySelector('[data-perder]');
+    const alerta = el.querySelector('[role="alert"]');
+    const cancelar = el.querySelector('[data-cancelar]');
+    // Sem alterações por enviar, mudar não perde nada. Com elas, envia-se primeiro; se não der para
+    // enviar, mudar só com o botão que diz que se perdem.
+    const modo = !pendentes ? 'mudar' : enviar ? 'enviar' : 'perder';
+    principal.textContent = { mudar: 'Mudar de conta', enviar: 'Enviar e mudar de conta', perder: 'Mudar e perder as alterações' }[modo];
+    if (modo === 'perder') principal.className = 'botao-sec perigo';
+    principal.addEventListener('click', async () => {
+      if (modo !== 'enviar') { resolver('mudar'); return; }
+      alerta.textContent = '';
+      ocupado(principal, true);
+      cancelar.disabled = true;
+      const ficaram = await enviar().catch(() => pendentes);
+      ocupado(principal, false);
+      cancelar.disabled = false;
+      if (!ficaram) { resolver('mudar'); return; }
+      alerta.textContent = `Não foi possível enviar ${alteracoes(ficaram)}. Se mudar de conta agora, ${ficaram === 1 ? 'perde-se' : 'perdem-se'}.`;
+      perder.hidden = false;
+      principal.textContent = 'Tentar enviar outra vez';
+      principal.setAttribute('aria-label', 'Tentar enviar outra vez');
+      cancelar.focus();
+    });
+    perder.addEventListener('click', () => resolver('mudar'));
+    cancelar.addEventListener('click', () => resolver('cancelar'));
+    cancelar.focus({ preventScroll: true });
   });
 }

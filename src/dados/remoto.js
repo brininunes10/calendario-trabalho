@@ -42,6 +42,12 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
   return {
     cliente,
 
+    // Cliente de autenticação só em memória (não toca na sessão guardada): a app verifica uma ligação
+    // de e-mail com ele e só depois decide se a sessão passa para o cliente principal (app.js).
+    authTemporario: () => createClient(url, chave, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: 'implicit' },
+    }).auth,
+
     // Lê sempre tudo (ver sync.js). Inclui as linhas marcadas como apagadas.
     async puxar() {
       const tabelas = {};
