@@ -1,51 +1,145 @@
-/* Páginas de texto fora da app (privacidade.html). Usa os tokens de estilos/tokens.css. */
+/* Páginas de texto fora da app (privacidade.html), com a estrutura da página de privacidade do
+   Mealheiro e o aspeto do Calendário (tokens de estilos/tokens.css, DESIGN.md: letra do sistema,
+   vidro só na barra, sem animações de entrada). */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg2); }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg2); -webkit-tap-highlight-color: transparent; }
 body {
   margin: 0;
   font: 16px/1.55 var(--letra);
   color: var(--ink);
   background: linear-gradient(180deg, var(--bg1) 0%, var(--bg2) 100%) fixed;
   min-height: 100dvh;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+b { font-weight: 600; }
+p, li { margin: 0 0 10px; text-wrap: pretty; }
+ul { padding-left: 20px; margin: 0 0 10px; }
 .nb { white-space: nowrap; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.suave { color: var(--ink-2); font-size: 14.5px; }
+.largura { max-width: 980px; margin: 0 auto; padding: 0 var(--margem); }
 
-.pag-topo, .pag-corpo, .pag-rodape { max-width: 680px; margin: 0 auto; padding: 0 var(--margem); }
-.pag-topo { padding-top: 12px; }
-.pag-voltar {
-  display: inline-flex; align-items: center; gap: 10px; min-height: 44px;
-  font-weight: 500; font-size: 15px; text-decoration: none;
+/* Barra de cima: vidro, como as barras da app */
+.pag-topo {
+  position: sticky; top: 0; z-index: 10;
+  padding-top: env(safe-area-inset-top);
+  background: var(--glass); border-bottom: 1px solid var(--line);
+  -webkit-backdrop-filter: var(--vidro-barra); backdrop-filter: var(--vidro-barra);
 }
-.pag-voltar img { border-radius: 7px; flex: none; }
-.pag-voltar:hover span { text-decoration: underline; }
-
-.pag-corpo { padding-bottom: 8px; }
-.pag-corpo h1 { font-size: 30px; line-height: 1.2; letter-spacing: -.01em; margin: 20px 0 4px; text-wrap: balance; }
-.pag-data { color: var(--ink-2); font-size: 14px; margin: 0 0 20px; }
-.pag-corpo section {
-  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-cartao);
-  padding: 4px 18px 6px; margin: 0 0 12px;
+.pag-topo .largura { display: flex; align-items: center; gap: 12px; height: 60px; }
+.pag-marca { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-weight: 700; font-size: 18px; letter-spacing: -.02em; text-decoration: none; }
+.pag-marca img { border-radius: 8px; flex: none; }
+.pag-botao {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px;
+  background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 15px; text-decoration: none;
+  touch-action: manipulation; transition: transform var(--t-toque) var(--ease-out);
 }
-.pag-corpo h2 { font-size: 18px; line-height: 1.3; margin: 14px 0 6px; }
-.pag-corpo p, .pag-corpo li { max-width: 62ch; text-wrap: pretty; }
-.pag-corpo p { margin: 0 0 12px; }
-.pag-corpo ul { margin: 0 0 12px; padding-left: 20px; }
-.pag-corpo li { margin: 0 0 8px; }
-.pag-corpo li::marker { color: var(--ink-2); }
+.pag-topo .pag-botao { margin-left: auto; min-height: 40px; padding: 0 16px; font-size: 14.5px; }
+.pag-botao:active { transform: scale(.96); }
 
-.pag-rodape { padding-top: 12px; padding-bottom: 28px; }
+/* Cabeça */
+.pag-cabeca { padding: 40px 0 12px; text-align: center; }
+.cadeado {
+  width: 72px; height: 72px; margin: 0 auto 14px; border-radius: 22px;
+  background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: var(--sombra);
+}
+.cadeado svg { width: 36px; height: 36px; }
+.olho { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
+h1 { font-size: 40px; line-height: 1.1; font-weight: 700; letter-spacing: -.02em; margin: 0 0 12px; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+.lead { color: var(--ink-2); font-size: 17.5px; max-width: 640px; margin: 0 auto 10px; }
+main section { padding: 10px 0; scroll-margin-top: 72px; }
+
+/* O que nunca se faz */
+.nao { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); list-style: none; padding: 0; margin: 14px 0 0; }
+.nao li { margin: 0; display: flex; gap: 12px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-cartao); padding: 14px; }
+.nao li b { display: block; }
+.nao li span { color: var(--ink-2); font-size: 14.5px; }
+.certo { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--fer-bg); color: var(--fer-ink); display: grid; place-items: center; }
+.certo svg { width: 18px; height: 18px; }
+.destaque { margin: 14px 0 0; background: var(--card-2); border-radius: var(--r-cartao); padding: 14px 16px 4px; }
+
+/* Cartões dos temas: o resumo à vista e o texto completo a abrir */
+.tema { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-painel); padding: 20px 20px 10px; }
+.tema-cab { display: flex; gap: 14px; align-items: center; margin: 0 0 10px; }
+.ic { flex: none; display: grid; place-items: center; color: var(--accent); }
+.ic svg { width: 22px; height: 22px; }
+.tema-cab .ic { width: 44px; height: 44px; border-radius: 14px; background: var(--card-2); }
+.resumo { font-size: 17px; margin: 0 0 12px; }
+.tudo { border-top: 1px solid var(--line); margin: 6px -20px 0; padding: 0 20px; }
+.tudo summary {
+  cursor: pointer; min-height: 48px; display: flex; justify-content: space-between; align-items: center;
+  font-weight: 600; font-size: 15px; color: var(--accent); list-style: none;
+}
+.tudo summary::-webkit-details-marker { display: none; }
+.tudo summary::after { content: '+'; font-size: 22px; line-height: 1; transition: transform var(--t-folha) var(--ease-out); }
+.tudo[open] summary::after { transform: rotate(45deg); }
+.etiquetas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; list-style: none; }
+.etiquetas li { margin: 0; background: var(--card-2); border-radius: 999px; padding: 4px 12px; font-size: 14px; }
+code { font-family: inherit; font-weight: 600; font-size: 13px; background: var(--card-2); border-radius: 8px; padding: 2px 7px; overflow-wrap: anywhere; }
+
+/* O caminho dos dados */
+.caminho { display: grid; grid-template-columns: 1fr; margin: 16px 0 10px; }
+.no { background: var(--bg1); border: 1px solid var(--line); border-radius: 16px; padding: 14px; text-align: center; }
+.no .ic { width: 48px; height: 48px; margin: 0 auto 8px; border-radius: 14px; background: var(--card-2); }
+.no .ic svg { width: 24px; height: 24px; }
+.no b { display: block; }
+.no span { color: var(--ink-2); font-size: 14px; }
+.no.ue .ic { background: var(--accent); color: var(--accent-ink); }
+.fio { height: 28px; width: 2px; margin: 0 auto; background: repeating-linear-gradient(to bottom, var(--line) 0 5px, transparent 5px 10px); }
+
+/* Quem vê */
+.quem { display: grid; gap: 10px; margin: 0 0 12px; padding: 0; list-style: none; }
+.quem li { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: start; border: 1px solid var(--line); border-radius: var(--r-cartao); padding: 12px 14px; background: var(--bg1); }
+.quem .ic { grid-row: span 2; width: 38px; height: 38px; border-radius: 12px; background: var(--card-2); }
+.quem .ic svg { width: 20px; height: 20px; }
+.quem span { color: var(--ink-2); font-size: 14.5px; }
+.quem .forte { border-color: var(--accent); }
+
+/* Os seus direitos */
+.direitos { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin: 0 0 12px; padding: 0; list-style: none; }
+.direitos li { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border: 1px solid var(--line); border-radius: var(--r-cartao); padding: 14px; background: var(--bg1); }
+.direitos code { margin-top: auto; }
+
+/* Bloco final */
+.fim { border-radius: var(--r-painel); background: var(--accent); color: var(--accent-ink); padding: 30px 22px; margin: 10px 0 8px; }
+.fim h2 { font-size: 26px; margin: 0 0 10px; }
+.fim p { max-width: 520px; }
+.fim a:not(.pag-botao) { color: inherit; }
+.fim .pag-botao { background: var(--accent-ink); color: var(--accent); }
+
+.pag-rodape { padding-top: 8px; padding-bottom: 32px; }
 .mealheiro {
   display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
   color: var(--ink-2); font-size: 13px; line-height: 18px; text-decoration: none;
 }
 .mealheiro img { width: 22px; height: 22px; flex: none; display: block; }
-.mealheiro:hover span { text-decoration: underline; }
 
+@media (hover: hover) and (pointer: fine) {
+  .pag-marca:hover, .mealheiro:hover span, .tudo summary:hover { text-decoration: underline; }
+}
+@media (min-width: 760px) {
+  h1 { font-size: 52px; }
+  .caminho { grid-template-columns: 1fr 56px 1.15fr 56px 1fr; align-items: stretch; }
+  .fio { align-self: center; }
+  .fio { width: 100%; height: 2px; background: repeating-linear-gradient(to right, var(--line) 0 5px, transparent 5px 10px); }
+  .tema { padding: 26px 28px 12px; }
+  .tudo { margin: 6px -28px 0; padding: 0 28px; }
+  .quem { grid-template-columns: repeat(3, 1fr); }
+  .quem li { grid-template-columns: 1fr; }
+  .quem .ic { grid-row: auto; }
+  .fim { padding: 40px 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pag-botao, .tudo summary::after { transition: none; }
+  .pag-botao:active { transform: none; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .pag-topo { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
 @media print {
   body { background: #fff; color: #000; }
-  .pag-topo, .pag-rodape { display: none; }
-  .pag-corpo section { border: none; padding: 0; }
+  .pag-topo, .pag-rodape, .fim .pag-botao { display: none; }
+  .tudo > div { display: block; }
 }

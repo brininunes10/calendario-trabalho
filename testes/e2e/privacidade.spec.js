@@ -9,17 +9,21 @@ test('aviso de privacidade: conteúdo, contacto e regresso à app', async ({ pag
   await page.goto('/privacidade.html');
   await expect(page).toHaveTitle('Privacidade · Calendário');
   await expect(page.getByRole('heading', { level: 1, name: 'Privacidade' })).toBeVisible();
-  for (const titulo of ['Quem gere os dados', 'O que fica guardado', 'Para que servem', 'Onde ficam',
-    'Quem os pode ver', 'Por quanto tempo', 'Os seus direitos']) {
+  for (const titulo of ['Onde fica', 'O que se guarda', 'Quem vê', 'Para que serve',
+    'Por quanto tempo', 'Os seus direitos', 'Neste aparelho', 'Dúvidas sobre os seus dados?']) {
     await expect(page.getByRole('heading', { level: 2, name: titulo })).toBeVisible();
   }
   await expect(page.getByRole('link', { name: 'suporte@mealheiroapp.pt' }).first())
     .toHaveAttribute('href', 'mailto:suporte@mealheiroapp.pt');
-  await expect(page.getByText('Irlanda')).toBeVisible();
+  await expect(page.getByText('Base de dados na Irlanda.')).toBeVisible();
+  // O texto completo de cada tema abre e fecha.
+  const tudo = page.getByText('Ler tudo sobre quem vê');
+  await tudo.click();
+  await expect(page.getByText('Esse acesso só é usado', { exact: false })).toBeVisible();
   // Nada sai para o lado no telemóvel.
   const larguras = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth]);
   expect(larguras[0]).toBeLessThanOrEqual(larguras[1]);
-  await page.getByRole('link', { name: 'Voltar ao Calendário' }).click();
+  await page.getByRole('link', { name: 'Calendário', exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
 });
 
