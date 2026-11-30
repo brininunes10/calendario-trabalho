@@ -4,6 +4,8 @@ O Calendário é uma app para o telemóvel e para o computador que substitui o c
 
 ## Como usar
 
+A app está em **https://calendario.mealheiroapp.pt/**. O endereço antigo do GitHub Pages (`github.io`) reencaminha para este.
+
 Siga o guia [docs/instalar.md](docs/instalar.md): criar o projeto no Supabase, publicar a app e ligar cada aparelho.
 
 Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na app (com confirmação por e-mail), pode recuperar a palavra-passe se a esquecer e mudá-la nas Definições. Cada conta só vê os seus dados. Num aparelho partilhado, ao entrar com outra conta, a cópia local da anterior é apagada.

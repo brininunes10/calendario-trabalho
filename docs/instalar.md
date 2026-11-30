@@ -48,8 +48,8 @@ Qualquer pessoa com o endereço da app pode criar conta com e-mail e palavra-pas
 As ligações dos e-mails têm de voltar à app publicada (passo 6).
 
 1. Abra **Authentication** → **URL Configuration**.
-2. Em **Site URL**, escreva o endereço da app, por exemplo `https://<utilizador>.github.io/<repositório>/` (com a barra no fim). Os modelos de e-mail do passo 3.4 usam este endereço.
-3. Em **Redirect URLs**, carregue em **Add URL** e acrescente o mesmo endereço.
+2. Em **Site URL**, escreva o endereço da app, `https://calendario.mealheiroapp.pt/` (com a barra no fim; já não o endereço `github.io`). Os modelos de e-mail do passo 3.4 usam este endereço.
+3. Em **Redirect URLs**, carregue em **Add URL** e acrescente o mesmo endereço (`https://calendario.mealheiroapp.pt/`). O endereço antigo do GitHub Pages reencaminha para o novo, mas o Supabase tem de ter só o novo.
 4. Guarde.
 
 ### 3.3 Enviar e-mails (SMTP próprio)
@@ -197,7 +197,7 @@ Se a ligação for de outra conta que não a da sessão aberta no aparelho, a ap
 1. No GitHub, abra o repositório e vá a **Settings** → **Pages**.
 2. Em **Source**, escolha **Deploy from a branch**.
 3. Escolha o ramo `main` e a pasta `/ (root)`. Carregue em **Save**.
-4. Ao fim de alguns minutos aparece o endereço da app, algo como `https://<utilizador>.github.io/<repositório>/`.
+4. Ao fim de alguns minutos aparece o endereço da app, `https://calendario.mealheiroapp.pt/` (o ficheiro `CNAME` do repositório já aponta para ele; o endereço antigo `github.io` reencaminha para este).
 
 ## 7. Manter o projeto ativo
 

@@ -59,7 +59,7 @@ test('endereço simples, sem configuração guardada: abre Entrar com o projeto 
   await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toHaveCount(0);
   const { CONFIG_PADRAO } = await import('../../config.js');
   expect(CONFIG_PADRAO.chave).toMatch(/^sb_publishable_/);
-  expect(await page.evaluate(() => globalThis.__supabaseFalso.clientes)).toEqual([CONFIG_PADRAO]);
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.clientes)).toEqual([{ url: CONFIG_PADRAO.url, chave: CONFIG_PADRAO.chave }]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
 });
 

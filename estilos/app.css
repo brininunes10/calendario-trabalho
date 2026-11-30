@@ -137,7 +137,8 @@ button, .separadores a, .lateral a, summary {
     backdrop-filter: var(--vidro);
     border: 1px solid var(--glass-edge);
   }
-  .lateral .marca { font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0 10px 22px; }
+  .lateral .marca { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0 10px 22px; }
+  .lateral .marca-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
   .lateral .marca small { display: block; font-size: 13px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
   .lateral a {
     display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px;
@@ -310,4 +311,21 @@ button, .separadores a, .lateral a, summary {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* ---------- Atribuição «Uma app do Mealheiro» ---------- */
+
+.mealheiro {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--ink-2); font-size: 13px; line-height: 18px; text-decoration: none;
+}
+.mealheiro .nb { white-space: nowrap; }
+.mealheiro img { width: 22px; height: 22px; flex: none; display: block; }
+.mealheiro:hover span, .mealheiro:focus-visible span { text-decoration: underline; }
+.mealheiro-entrada { display: flex; justify-content: center; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); min-height: 44px; }
+.mealheiro-sobre { min-height: 44px; margin-bottom: 4px; }
+/* Só no computador (barra lateral); no telemóvel não aparece. */
+.lateral .mealheiro-lateral { display: none; }
+@media (min-width: 900px) {
+  .lateral .mealheiro-lateral { display: inline-flex; margin: auto 0 0; padding: 14px 10px 0; align-items: center; min-height: 44px; }
 }

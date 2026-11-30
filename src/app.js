@@ -20,6 +20,7 @@ import { mostrarDefinicoes } from './ui/definicoes.js';
 import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, mostrarContinuarLigacao, mostrarOutraConta, mostrarPerderAlteracoes, configValida, erroDeRedeAuth, erroDeLigacao } from './ui/entrar.js';
 import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
 import { CONFIG_PADRAO } from '../config.js';
+import { atribuicaoMealheiro } from './ui/mealheiro.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
 
 const CONFIG = 'ponto-config';
@@ -527,7 +528,7 @@ let anoVisto = null; // ano da última vista de ano
 function montarShell() {
   const links = SECOES.map(([id, nome]) => `<a href="#${id}" data-secao="${id}">${nome}</a>`).join('');
   raiz.innerHTML = `<a class="saltar" href="#conteudo">Saltar para o conteúdo</a><div class="app">
-    <nav class="lateral" aria-label="Secções"><div class="marca">Calendário${demo ? '<small>Dados de exemplo</small>' : ''}</div>${links}</nav>
+    <nav class="lateral" aria-label="Secções"><div class="marca"><img class="marca-icone" src="icones/icone.svg" alt="" width="32" height="32"><span>Calendário${demo ? '<small>Dados de exemplo</small>' : ''}</span></div>${links}${atribuicaoMealheiro('mealheiro-lateral')}</nav>
     <main class="principal">
       ${demo ? '<p class="etiqueta-demo">Dados de exemplo</p>' : ''}
       <div class="sync" role="status"></div>
