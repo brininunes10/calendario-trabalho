@@ -30,6 +30,8 @@ const LIGACAO = 'ponto-ligacao'; // ligação de um e-mail à espera de ser usad
 const NOVA_SENHA = 'ponto-nova-senha'; // user_id que abriu uma ligação de recuperação e ainda não mudou a palavra-passe
 const LIGACAO_VALIDADE_MS = 60 * 60 * 1000; // os tokens da ligação duram uma hora
 const LIGAR = 'ponto-ligar'; // sessionStorage: «Mudar ligação» pede o ecrã Ligar mesmo havendo projeto por omissão
+const APAGAR_COPIA = 'ponto-apagar-copia'; // a conta foi apagada mas a cópia local não (outro separador aberto): apaga-se ao abrir
+const AVISO_ENTRADA = 'ponto-aviso-entrada'; // sessionStorage: mensagem para o ecrã Entrar depois de recarregar («A sua conta foi apagada.»)
 const BASE = 'ponto';
 const BASE_DEMO = 'ponto-demo';
 
@@ -87,6 +89,10 @@ export const estado = {
   // Endereço do projeto Supabase (nunca a chave), para as Definições.
   endereco: () => (demo ? null : lerJson(CONFIG)?.url ?? null),
   terminarSessao: (opcoes) => terminarSessao(opcoes),
+  // Depois de a Edge Function apagar a conta: apaga a cópia local, termina a sessão e volta a Entrar
+  // com «A sua conta foi apagada.» (as alterações por enviar já não têm para onde ir).
+  contaApagada: () => terminarSessao({ contaApagada: true }),
+  semLigacao: () => semLigacao(),
 };
 
 // Ano sem linha: cria-se ao ser aberto pela primeira vez (regras em logica/anos.js).
@@ -301,6 +307,13 @@ async function arrancar() {
     estado.local = await abrir(BASE_DEMO);
     estado.remoto = criarDemo();
   } else {
+    if (localStorage.getItem(APAGAR_COPIA)) {
+      try {
+        await apagarBase(BASE);
+        localStorage.removeItem(APAGAR_COPIA);
+        localStorage.removeItem(DONO);
+      } catch (erro) { console.error(erro); /* fica para a próxima abertura; o ponto-dono protege-a até lá */ }
+    }
     let erroConfig = erroFragmento;
     let proximaEntrada = null; // mensagem para o ecrã Entrar na volta seguinte
     let ignorarPadrao = false; // «Mudar a ligação» no ecrã Entrar: pede o ecrã Ligar em vez do projeto por omissão
@@ -333,6 +346,8 @@ async function arrancar() {
       // pelo mesmo caminho de sempre (a cópia local de outra conta apaga-se mais abaixo).
       let entrada = proximaEntrada ?? {};
       proximaEntrada = null;
+      const avisoGuardado = lerAvisoEntrada();
+      if (avisoGuardado) entrada = { ...entrada, aviso: avisoGuardado };
       const pendente = semLigacao() ? null : ligacaoPendente();
       if (pendente) {
         entrada = await usarLigacao(estado.remoto, pendente);
@@ -466,29 +481,59 @@ async function sairParaEntrar() {
   location.reload();
 }
 
+function guardarAvisoEntrada(texto) {
+  try { sessionStorage.setItem(AVISO_ENTRADA, texto); } catch { /* sem sessionStorage: sem mensagem */ }
+}
+
+function lerAvisoEntrada() {
+  try {
+    const v = sessionStorage.getItem(AVISO_ENTRADA);
+    sessionStorage.removeItem(AVISO_ENTRADA);
+    return v ?? '';
+  } catch { return ''; }
+}
+
 // Terminar sessão (ou mudar de ligação, ou sair da demonstração): a cópia local não tem
 // user_id nas chaves, por isso apaga-se toda. aceitar = id_local das alterações por enviar que a
 // pessoa aceitou perder; a fila relê-se mesmo antes de apagar (outro separador pode ter acrescentado
 // ou trocado alterações, mesmo que o número fique igual).
 // Devolve { pendentes, ids } (perguntar outra vez) ou { erro } (nada recarrega); com sucesso, recarrega.
+// contaApagada: a conta já não existe no servidor. Não pergunta pelas alterações por enviar e termina
+// a sessão mesmo que a cópia local não se apague (outro separador aberto): o ponto-dono fica, por isso
+// a próxima conta a entrar neste aparelho apaga-a.
 let aSair = false;
-async function terminarSessao({ mudarLigacao = false, aceitar = [] } = {}) {
+async function terminarSessao({ mudarLigacao = false, aceitar = [], contaApagada = false } = {}) {
   if (aSair) return { erro: '' };
   aSair = true;
   try {
-    const ids = (await estado.local.fila()).map((op) => op.id_local);
+    const ids = contaApagada ? [] : (await estado.local.fila()).map((op) => op.id_local);
     const aceites = new Set(aceitar);
     if (ids.some((id) => !aceites.has(id))) return { pendentes: ids.length, ids };
+    let falha = null;
     try {
       await apagarBase(demo ? BASE_DEMO : BASE, estado.local);
     } catch (erro) {
       console.error(erro);
+      falha = erro;
+    }
+    if (falha && contaApagada && !demo) {
+      // A conta já não existe: a sessão termina na mesma; a cópia apaga-se na próxima abertura.
+      try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+      localStorage.removeItem(SESSAO);
+      localStorage.removeItem(NOVA_SENHA);
+      localStorage.setItem(APAGAR_COPIA, '1');
+      guardarAvisoEntrada('A sua conta foi apagada. Feche os outros separadores do Calendário: a cópia deste aparelho apaga-se quando voltar a abrir a app.');
+      location.replace(location.pathname + location.search);
+      return null;
+    }
+    if (falha) {
       return {
-        erro: erro?.bloqueada
+        erro: falha?.bloqueada
           ? 'Não foi possível apagar os dados deste aparelho: o Calendário está aberto noutro separador. Feche-o e recarregue esta página.'
           : 'Não foi possível apagar os dados deste aparelho. Recarregue a página e tente outra vez.',
       };
     }
+    if (contaApagada) guardarAvisoEntrada('A sua conta foi apagada.');
     // Só depois de apagar: se apagar falhar, a sessão continua (não fica uma cópia sem dona).
     if (!demo) {
       try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }

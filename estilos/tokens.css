@@ -16,6 +16,7 @@
   --accent: #1F5FD1;
   --accent-ink: #FFFFFF;
   --erro: #9A3A2E;
+  --erro-ink: #FFFFFF; /* texto num botão de perigo (fundo --erro): 6,96:1 */
   --sombra: 0 8px 30px rgba(20, 40, 80, .10);
   --veu: rgba(18, 23, 34, .22);
   --sombra-borda: rgba(85, 96, 113, .35); /* "há mais para o lado" nas tabelas que deslizam */
@@ -64,6 +65,7 @@
     --accent: #6FA0FF;
     --accent-ink: #0E1320;
     --erro: #F4BDB4;
+    --erro-ink: #0E1320; /* 11,3:1 sobre --erro */
     --sombra: 0 8px 30px rgba(0, 0, 0, .35);
     --veu: rgba(0, 0, 0, .45);
     --sombra-borda: rgba(163, 172, 189, .35);

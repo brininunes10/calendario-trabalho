@@ -154,7 +154,23 @@ A pessoa decidiu abrir a app a colegas: **qualquer pessoa pode criar conta** com
 - Os emails saem por um serviço SMTP próprio configurado no Supabase (o envio incluído só chega à equipa do projeto);
   modelos de email em português.
 - Aviso claro no ecrã **Criar conta**: os dados ficam no projeto Supabase de quem gere a app, que os consegue ver no painel;
-  apagar a conta é pedido a essa pessoa.
+  pode exportar ou apagar a sua conta nas Definições.
+- **Definições → Conta → Exportar os meus dados** (decisão de 30/11/2026): um ZIP `calendario-dados-AAAA-MM-DD.zip` com
+  `dados.json` (todas as linhas da pessoa em todas as tabelas, também as marcadas como apagadas, o histórico completo das notas e a
+  descrição dos anexos; `exportado_em`, versão da app e `anexos_em_falta`), os ficheiros em `anexos/<nome original>` e um
+  `LEIA-ME.txt` em português. Com rede lê tudo do servidor no momento; sem rede exporta a cópia do aparelho e diz que pode não
+  ter tudo. O compressor (fflate, versão fixa na CDN) só se carrega ao exportar. No iPhone, transferência direta ou folha de partilha.
+- **Definições → Conta → Apagar a minha conta**: explica o que se apaga, recomenda exportar (com o botão ali), pede a palavra-passe
+  (verificada outra vez com `signInWithPassword`, num cliente só em memória: protege um telemóvel desbloqueado emprestado) e
+  «Percebo que isto não se pode desfazer». Precisa de rede. Avisa se há alterações por enviar (perdem-se). Chama a Edge Function
+  `apagar-conta` (`supabase/functions/apagar-conta/index.ts`), que identifica a pessoa só pelo token da sessão e, com a chave de
+  serviço, apaga os ficheiros em `anexos/<user_id>/`, as linhas de todas as tabelas (por ordem das chaves estrangeiras) e o
+  utilizador; pode repetir-se. Com sucesso, a app apaga a cópia local, termina a sessão e mostra «A sua conta foi apagada.» no
+  ecrã de entrada; com erro, não apaga nada no aparelho. A função só aceita o token da sessão acabada de abrir com a palavra-passe (`amr` com `password` há menos de 5 minutos):
+  um token roubado não basta. Se a resposta se perder, a app pergunta ao servidor (`getUser`) se a conta ainda existe e, se não
+  existir, trata-a como apagada. O esquema liga cada tabela a `auth.users` com `on delete cascade` (`not valid`): apagar o
+  utilizador apaga as linhas, e um envio atrasado com um token ainda válido falha em vez de criar linhas sem dono. A app continua
+  sem DELETE nas tabelas. A exportação monta o ZIP em fluxo (cada anexo entra logo e é largado), para caber na memória do iPhone.
 - Isolamento: as regras de acesso já existentes (cada linha só para `auth.uid()`) separam as pessoas; nada muda no esquema.
 - Alternativas consideradas: só por convite (contas criadas no painel; sem email) e limitar ao domínio da empresa — a pessoa preferiu registo aberto.
 

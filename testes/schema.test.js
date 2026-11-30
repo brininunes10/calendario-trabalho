@@ -14,6 +14,9 @@ create schema auth;
 create function auth.uid() returns uuid language sql stable
   as $$ select nullif(current_setting('teste.uid', true), '')::uuid $$;
 grant usage on schema auth to authenticated, anon;
+-- Contas (A e B; C é criada e apagada num teste).
+create table auth.users (id uuid primary key);
+insert into auth.users (id) values ('11111111-1111-4111-8111-111111111111'), ('22222222-2222-4222-8222-222222222222');
 grant execute on function auth.uid() to authenticated, anon;
 
 create schema storage;
@@ -282,4 +285,45 @@ test('bucket anexos é privado e só se escreve e lê na própria pasta', async 
 test('o esquema pode correr outra vez sem erro', async () => {
   await db.exec(schema);
   expect(await como(A, () => q(`select versao from nota_versoes where nota_id = $1`, [N1]))).toHaveLength(3);
+});
+
+test('apagar o utilizador apaga as suas linhas em todas as tabelas (cascata) e nada mais', async () => {
+  const C = '33333333-3333-4333-8333-333333333333';
+  const NC = 'dddddddd-0000-4000-8000-000000000001';
+  const VC = 'dddddddd-0000-4000-8000-000000000002';
+  await q(`insert into auth.users (id) values ($1)`, [C]);
+  const tabelas = ['anos', 'dias', 'recibos', 'licencas', 'pagamentos', 'notas', 'nota_versoes', 'anexos'];
+  const contar = async (uid) => Object.fromEntries(await Promise.all(tabelas.map(async (t) => [t, (await q(`select count(*)::int n from public.${t} where user_id = $1`, [uid]))[0].n])));
+  const antesA = await contar(A);
+  await como(C, async () => {
+    await q(`insert into anos (ano, inicio) values (2026, '2026-01-01')`);
+    await q(`insert into dias (data, tipo) values ('2026-03-02', 'ferias')`);
+    await q(`insert into recibos (ano, mes, dias_pagos) values (2026, 3, 20)`);
+    await q(`insert into licencas (inicio, fim) values ('2026-05-04', '2026-05-08')`);
+    await q(`insert into pagamentos (data, valor_cent) values ('2026-06-01', 1200)`);
+    await q(`insert into notas (id) values ($1)`, [NC]);
+    await q(`insert into nota_versoes (id, nota_id, data, tipo) values ($1, $2, '2026-03-02', 'outro')`, [VC, NC]);
+    await q(`insert into anexos (id, nota_id, versao_id, caminho, nome, tipo_mime, tamanho) values (gen_random_uuid(), $1, $2, $3, 'a.pdf', 'application/pdf', 1)`, [NC, VC, `${C}/x.pdf`]);
+  });
+  expect(Object.values(await contar(C))).toEqual(tabelas.map(() => 1));
+  await q(`delete from auth.users where id = $1`, [C]);
+  expect(Object.values(await contar(C))).toEqual(tabelas.map(() => 0));
+  expect(await contar(A)).toEqual(antesA);
+
+  // O token de acesso ainda é válido até expirar: um envio atrasado já não cria linhas sem dono.
+  await expect(como(C, () => q(`insert into dias (data, tipo) values ('2026-03-03', 'falta')`))).rejects.toThrow(/foreign key/);
+  await expect(como(C, () => q(`insert into notas (id) values (gen_random_uuid())`))).rejects.toThrow(/foreign key/);
+});
+
+test('base com linhas de uma conta já apagada à mão: o esquema corre na mesma e não as perde', async () => {
+  const velha = new PGlite();
+  await velha.exec(STUBS);
+  await velha.exec(`create table public.dias (user_id uuid not null, data date not null, tipo text not null,
+    atualizado_em timestamptz not null default now(), primary key (user_id, data));
+    insert into public.dias (user_id, data, tipo) values ('44444444-4444-4444-8444-444444444444', '2026-03-02', 'ferias');`);
+  await velha.exec(schema);
+  await velha.exec(schema);
+  expect((await velha.query(`select count(*)::int n from public.dias`)).rows).toEqual([{ n: 1 }]);
+  expect((await velha.query(`select conname from pg_constraint where conname = 'dias_user_fk'`)).rows).toHaveLength(1);
+  await velha.close();
 });

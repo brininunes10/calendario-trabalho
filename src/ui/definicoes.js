@@ -16,6 +16,7 @@ import { esc } from './util.js';
 import { atribuicaoMealheiro, VERSAO_APP } from './mealheiro.js';
 import { CONFIG_PADRAO } from '../../config.js';
 import { camposSenhaNova, ligarOlho, validarSenhaNova, mensagemNovaSenha } from './entrar.js';
+import { htmlExportar, ligarBlocoExportar, abrirApagarConta } from './conta.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
 // o worker carrega o SheetJS da CDN. carregarMs: tempo máximo até o SheetJS chegar; limiteMs: tempo
@@ -758,13 +759,14 @@ function montarImportar(caixa) {
 }
 
 // ---------------------------------------------------------------------------
-// Conta: e-mail da sessão e mudar a palavra-passe (precisa de rede)
+// Conta: e-mail da sessão, mudar a palavra-passe (precisa de rede), exportar os dados (com ou sem
+// rede) e apagar a conta (precisa de rede; ui/conta.js)
 // ---------------------------------------------------------------------------
 
 function montarConta(caixa) {
   caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-conta-titulo">Conta</h2></div>
     <dl class="def-dados"><div><dt>E-mail</dt><dd class="def-email">—</dd></div></dl>
-    <p class="def-explica def-sem-rede" hidden>Sem rede. Para mudar a palavra-passe, é preciso ligação.</p>
+    <p class="def-explica def-sem-rede" hidden>Sem rede. Para mudar a palavra-passe ou apagar a conta, é preciso ligação.</p>
     <p class="def-estado def-conta-estado" role="status"></p>
     <button type="button" class="botao-sec mudar-senha" aria-expanded="false" aria-controls="def-senha-form">Mudar palavra-passe</button>
     <form class="def-senha-form" id="def-senha-form" novalidate hidden>
@@ -775,7 +777,13 @@ function montarConta(caixa) {
         <button type="submit" class="botao guardar-senha" aria-label="Guardar palavra-passe">Guardar</button>
         <button type="button" class="botao-sec cancelar-senha">Cancelar</button>
       </div>
-    </form>`;
+    </form>
+    <div class="def-conta-dados" role="group" aria-labelledby="def-dados-titulo">
+      <h3 id="def-dados-titulo">Os seus dados</h3>
+      <p class="def-explica">Um ficheiro ZIP com tudo o que guardou: dias, recibos, licenças, pagamentos, notas com o histórico e anexos.</p>
+      ${htmlExportar()}
+      <button type="button" class="botao-sec perigo apagar-conta">Apagar a minha conta</button>
+    </div>`;
   const botao = caixa.querySelector('.mudar-senha');
   const form = caixa.querySelector('form');
   const alerta = form.querySelector('.alerta');
@@ -785,7 +793,10 @@ function montarConta(caixa) {
   const conf = form.querySelector('#def-senha-confirmar');
   const guardar = form.querySelector('.guardar-senha');
   const auth = estado.remoto?.cliente?.auth;
+  const apagar = caixa.querySelector('.apagar-conta');
   ligarOlho(form);
+  ligarBlocoExportar(caixa.querySelector('.def-conta-dados'));
+  apagar.addEventListener('click', () => { abrirApagarConta().catch((erro) => console.error(erro)); });
 
   auth?.getSession?.().then(({ data }) => {
     const email = data?.session?.user?.email;
@@ -815,6 +826,7 @@ function montarConta(caixa) {
     const sem = navigator.onLine === false;
     semRedeTexto.hidden = !sem;
     botao.disabled = sem;
+    apagar.disabled = sem;
     if (sem && !form.hidden && guardar.getAttribute('aria-busy') !== 'true') fechar();
   };
   addEventListener('online', atualizarRede);

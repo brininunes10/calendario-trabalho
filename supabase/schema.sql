@@ -142,6 +142,27 @@ create index if not exists nota_versoes_nota_user_idx on public.nota_versoes (no
 create index if not exists anexos_nota_user_idx on public.anexos (nota_id, user_id);
 create index if not exists anexos_versao_nota_user_idx on public.anexos (versao_id, nota_id, user_id);
 
+-- Cada linha é de uma conta que existe: apagar a conta (auth.users) apaga as suas linhas em todas as
+-- tabelas, na mesma transação. E um envio atrasado (o token de acesso ainda vale até expirar, até uma
+-- hora depois) falha em vez de criar linhas sem dono. "not valid": bases antigas com linhas de contas
+-- já apagadas à mão aceitam a regra na mesma (só vale para linhas novas e para apagar).
+do $$
+declare
+  t text;
+begin
+  foreach t in array array['anos', 'dias', 'recibos', 'licencas', 'pagamentos', 'notas', 'nota_versoes', 'anexos'] loop
+    if not exists (select 1 from pg_constraint where conname = t || '_user_fk' and conrelid = format('public.%I', t)::regclass) then
+      execute format('alter table public.%I add constraint %I foreign key (user_id) references auth.users (id) on delete cascade not valid', t, t || '_user_fk');
+    end if;
+  end loop;
+end $$;
+-- Índices para apagar em cascata sem ler a tabela toda (nas outras, a chave primária já começa por user_id).
+create index if not exists licencas_user_idx on public.licencas (user_id);
+create index if not exists pagamentos_user_idx on public.pagamentos (user_id);
+create index if not exists notas_user_idx on public.notas (user_id);
+create index if not exists nota_versoes_user_idx on public.nota_versoes (user_id);
+create index if not exists anexos_user_idx on public.anexos (user_id);
+
 -- ---------------------------------------------------------------------------
 -- Triggers: hora do servidor e número da versão
 -- ---------------------------------------------------------------------------

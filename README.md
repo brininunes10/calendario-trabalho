@@ -12,10 +12,13 @@ Os feriados nacionais são calculados para qualquer ano. O feriado municipal dep
 
 Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na app (com confirmação por e-mail), pode recuperar a palavra-passe se a esquecer e mudá-la nas Definições. Cada conta só vê os seus dados. Num aparelho partilhado, ao entrar com outra conta, a cópia local da anterior é apagada.
 
+Em **Definições** → **Conta**, cada pessoa pode **exportar os seus dados** (um ZIP com `dados.json`, os anexos e um `LEIA-ME.txt`; sem rede, exporta a cópia do aparelho) e **apagar a sua conta** (com a palavra-passe; apaga os dados, os ficheiros e a conta no servidor, através da Edge Function `supabase/functions/apagar-conta`, publicada uma vez: [docs/instalar.md](docs/instalar.md), passo 3.6).
+
 ## Privacidade
 
 - Este repositório não tem dados pessoais nem chaves secretas: só o endereço do projeto e a chave publicável (pública por desenho), em `config.js`.
-- Os dados ficam no projeto Supabase de quem gere a app, com regras que só deixam cada conta ver os seus. Quem gere o projeto consegue vê-los no painel; o ecrã **Criar conta** avisa disto e diz que, para apagar a conta, se pede a essa pessoa (como fazer: [docs/instalar.md](docs/instalar.md), passo 3.6).
+- Os dados ficam no projeto Supabase de quem gere a app, com regras que só deixam cada conta ver os seus. Quem gere o projeto consegue vê-los no painel; o ecrã **Criar conta** avisa disto e diz que se pode exportar ou apagar a conta nas Definições.
+- A Edge Function `apagar-conta` usa a chave de serviço que o Supabase lhe dá no servidor; essa chave nunca está na app nem no repositório. A função só apaga a conta da sessão que a chama.
 - O projeto por omissão está definido em `config.js` (só a chave publicável, `sb_publishable_…`; nunca a secreta nem a `service_role`), por isso o endereço simples da app funciona sem mais nada. A ligação `#config=…` é opcional, para um projeto diferente; o que ficar guardado no aparelho tem prioridade.
 - Os testes usam apenas dados inventados.
 

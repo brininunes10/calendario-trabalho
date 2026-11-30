@@ -68,6 +68,27 @@
 .def-conta .def-estado:not(:empty) { margin-bottom: 10px; color: var(--ink); }
 .def-senha-form { display: grid; min-width: 0; }
 .def-senha-form .campo { min-width: 0; }
+.def-conta-dados { display: grid; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); min-width: 0; }
+.def-conta-dados h3 { font-size: 15px; font-weight: 650; margin-bottom: 4px; }
+.def-conta-dados .botao-sec { margin-top: 0; width: 100%; }
+.def-conta-dados .apagar-conta { margin-top: 10px; }
+.def-conta-dados .apagar-conta:disabled { color: var(--ink-2); cursor: default; }
+.def-exportar-estado:not(:empty) { margin-top: 8px; color: var(--ink); overflow-wrap: anywhere; }
+.def-exportar-pronto { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }
+.def-exportar-pronto .botao-sec { margin-top: 0; width: 100%; text-decoration: none; }
+
+/* Folha «Apagar a minha conta» */
+.apagar-conta-form { display: grid; min-width: 0; }
+.apagar-explica { font-size: 15px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.apagar-exportar { display: grid; gap: 8px; }
+.apagar-exportar > p:first-child { margin: 0; }
+.apagar-exportar .botao-sec { margin-top: 0; width: 100%; background: var(--card); }
+.apagar-exportar .alerta, .apagar-exportar .def-exportar-estado:not(:empty), .apagar-exportar .def-exportar-pronto { margin: 0; }
+.apagar-pendentes { color: var(--erro); }
+.apagar-conta-form .caixa { margin: 2px 0 12px; }
+.apagar-estado:not(:empty) { margin-top: 10px; color: var(--ink); }
+.botao.botao-perigo { background: var(--erro); color: var(--erro-ink); }
+.botao.botao-perigo:disabled { opacity: .55; cursor: default; }
 
 /* Ligação e sessão */
 .def-dados { display: grid; gap: 8px; margin: 0 0 12px; }

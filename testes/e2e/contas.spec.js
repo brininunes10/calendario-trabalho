@@ -51,7 +51,7 @@ test('três modos no ecrã de entrada, cada um com o seu formulário, e com o te
   await expect(senha(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(confirmar(page)).toHaveAttribute('autocomplete', 'new-password');
   await expect(senha(page)).toHaveAttribute('minlength', '8');
-  await expect(page.getByText('Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Para apagar a conta, peça a essa pessoa.')).toBeVisible();
+  await expect(page.getByText('Os seus dados ficam no projeto de quem gere esta app, que os pode ver. Pode exportar ou apagar a sua conta nas Definições.')).toBeVisible();
   for (const t of await tamanhosDosCampos(page)) expect(t).toBeGreaterThanOrEqual(16);
   // Mostrar mostra as duas.
   await page.getByRole('button', { name: 'Mostrar palavra-passe' }).click();
@@ -516,7 +516,7 @@ test.describe('Definições → Conta', () => {
     await nova.fill('uma-senha-nova');
     await conta.getByLabel('Confirmar a palavra-passe').fill('outra-coisa');
     await guardar.click();
-    await expect(conta.getByRole('alert')).toHaveText('As duas palavras-passe não são iguais.');
+    await expect(conta.locator('form').getByRole('alert')).toHaveText('As duas palavras-passe não são iguais.');
     await conta.getByLabel('Confirmar a palavra-passe').fill('uma-senha-nova');
     await guardar.click();
     await expect(conta.getByText('Palavra-passe alterada.')).toBeVisible();
@@ -537,10 +537,10 @@ test.describe('Definições → Conta', () => {
     await context.setOffline(true);
     await expect(conta.getByRole('button', { name: 'Mudar palavra-passe' })).toBeDisabled();
     await expect(conta.getByLabel('Nova palavra-passe')).toBeHidden();
-    await expect(conta.getByText('Sem rede. Para mudar a palavra-passe, é preciso ligação.')).toBeVisible();
+    await expect(conta.getByText('Sem rede. Para mudar a palavra-passe ou apagar a conta, é preciso ligação.')).toBeVisible();
     await context.setOffline(false);
     await expect(conta.getByRole('button', { name: 'Mudar palavra-passe' })).toBeEnabled();
-    await expect(conta.getByText('Sem rede. Para mudar a palavra-passe, é preciso ligação.')).toBeHidden();
+    await expect(conta.getByText('Sem rede. Para mudar a palavra-passe ou apagar a conta, é preciso ligação.')).toBeHidden();
   });
 
   test('na demonstração não há secção Conta', async ({ page }) => {
