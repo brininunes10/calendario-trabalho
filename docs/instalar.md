@@ -48,7 +48,7 @@ Qualquer pessoa com o endereço da app pode criar conta com e-mail e palavra-pas
 As ligações dos e-mails têm de voltar à app publicada (passo 6).
 
 1. Abra **Authentication** → **URL Configuration**.
-2. Em **Site URL**, escreva o endereço da app, por exemplo `https://<utilizador>.github.io/<repositório>/` (com a barra no fim).
+2. Em **Site URL**, escreva o endereço da app, por exemplo `https://<utilizador>.github.io/<repositório>/` (com a barra no fim). Os modelos de e-mail do passo 3.4 usam este endereço.
 3. Em **Redirect URLs**, carregue em **Add URL** e acrescente o mesmo endereço.
 4. Guarde.
 
@@ -107,6 +107,8 @@ Nunca escreva a chave nem a palavra-passe do SMTP neste repositório.
 
 Em **Authentication** → **Emails** → **Templates**, abra cada modelo, substitua o assunto e o corpo pelos de baixo e guarde.
 
+As ligações destes modelos levam a pessoa à app (o **Site URL** do passo 3.2) e só são usadas quando ela carrega em **Continuar**. Assim, os e-mails de empresa que abrem as ligações para as verificar (por exemplo, o Microsoft 365) não as gastam antes de a pessoa lá chegar. Os modelos de origem do Supabase (com `{{ .ConfirmationURL }}`) também funcionam com a app, mas sofrem desse problema.
+
 **Confirm signup**
 
 Assunto:
@@ -121,7 +123,7 @@ Corpo:
 <h2>Confirme a sua conta</h2>
 <p>Olá,</p>
 <p>Recebemos um pedido para criar uma conta no Ponto com este e-mail. Para a confirmar, abra a ligação:</p>
-<p><a href="{{ .ConfirmationURL }}">Confirmar a conta</a></p>
+<p><a href="{{ .SiteURL }}#token_hash={{ .TokenHash }}&type=email">Confirmar a conta</a></p>
 <p>Se não foi a pessoa que fez o pedido, ignore este e-mail: a conta não fica ativa.</p>
 ```
 
@@ -139,7 +141,7 @@ Corpo:
 <h2>Mudar a palavra-passe</h2>
 <p>Olá,</p>
 <p>Recebemos um pedido para mudar a palavra-passe da conta do Ponto com este e-mail. Para escolher uma nova, abra a ligação:</p>
-<p><a href="{{ .ConfirmationURL }}">Escolher uma palavra-passe nova</a></p>
+<p><a href="{{ .SiteURL }}#token_hash={{ .TokenHash }}&type=recovery">Escolher uma palavra-passe nova</a></p>
 <p>A ligação só funciona uma vez e expira ao fim de algum tempo. Se não pediu a mudança, ignore este e-mail: a palavra-passe fica igual.</p>
 ```
 
@@ -184,7 +186,9 @@ A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A ch
 
 Cada pessoa precisa do endereço do projeto e da chave pública no seu aparelho. O mais simples é enviar-lhe a ligação de configuração (passo 8): o endereço da app seguido de `#config=…`. A chave pública pode ser partilhada com quem vai usar a app, mas não a ponha em sítios públicos.
 
-Se alguém abrir a ligação de um e-mail (confirmar a conta ou mudar a palavra-passe) num navegador que ainda não tem a configuração, a app pede primeiro a ligação ao Supabase e continua a seguir, se for dentro de uma hora.
+Se alguém abrir a ligação de um e-mail (confirmar a conta ou mudar a palavra-passe) num navegador que ainda não tem a configuração, a app pede primeiro a ligação ao Supabase. Se o endereço e a chave forem escritos nesse separador, ou a ligação de configuração for aberta nesse mesmo separador, a app continua a seguir (dentro de uma hora). Se o separador fechar, a ligação do e-mail esquece-se e é preciso pedir outra.
+
+Se a ligação for de outra conta que não a da sessão aberta no aparelho, a app pergunta antes de mudar de conta e deixa enviar primeiro as alterações por enviar.
 
 ## 6. Publicar no GitHub Pages
 
@@ -236,3 +240,4 @@ Os leitores que vêm da CDN (o supabase-js e, para importar, o SheetJS) só se p
 - **"O servidor ainda não consegue enviar e-mails para este endereço":** falta o SMTP próprio (passo 3.3).
 - **Os e-mails não chegam:** em **Authentication** → **Logs** (ou **Logs** → **Auth**) aparece o erro do SMTP. Confirme o remetente, a porta e a palavra-passe ou chave.
 - **A ligação do e-mail abre outra página ou dá erro de endereço:** confirme **Site URL** e **Redirect URLs** (passo 3.2).
+- **"A ligação do e-mail expirou ou já foi usada" logo à primeira:** o e-mail da pessoa (muitas vezes de empresa) abriu a ligação para a verificar. Confirme que os modelos são os do passo 3.4 (com `token_hash`), não os de origem.
