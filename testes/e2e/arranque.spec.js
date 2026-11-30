@@ -118,7 +118,7 @@ test('entrar com email e palavra-passe', async ({ page }) => {
 
   await senha.fill('por-confirmar');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('alert')).toHaveText('A conta ainda não está confirmada. Confirme-a no painel do Supabase.');
+  await expect(page.getByRole('alert')).toHaveText('A conta ainda não está confirmada. Abra a ligação que recebeu por e-mail.');
 
   await senha.fill('certa');
   await page.getByRole('button', { name: 'Entrar' }).click();
@@ -317,7 +317,9 @@ test('sessão recusada a meio (renovação revogada): volta a Entrar em vez de "
   await expirarSessao(page);
   await page.evaluate(async () => { (await import('/src/app.js')).estado.sincronizar(); });
   await expect(page.getByLabel('E-mail')).toBeVisible();
-  await expect(page.getByRole('status')).toHaveCount(0);
+  // Nada do estado da sincronização fica à vista (o ecrã Entrar só tem a sua zona de avisos, vazia).
+  await expect(page.locator('.sync')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('');
 });
 
 test('sessão expirada e renovação recusada pelo servidor ao abrir: pede para entrar', async ({ page }) => {

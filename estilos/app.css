@@ -204,8 +204,16 @@ button, .separadores a, .lateral a, summary {
 .botao[aria-busy="true"] { opacity: .7; cursor: progress; }
 
 .alerta { color: var(--erro); background: var(--card-2); border-radius: 12px; padding: 10px 12px; font-size: 15px; margin-bottom: 14px; }
+/* Mensagem boa (conta confirmada, ligação enviada): como o alerta, com a cor do texto. */
+.aviso-ok { color: var(--ink); background: var(--card-2); border-radius: 12px; padding: 10px 12px; font-size: 15px; margin-bottom: 14px; overflow-wrap: anywhere; }
+.aviso-ok::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent); margin-right: 8px; vertical-align: 2px;
+}
 /* Sempre no DOM e nunca display:none (os leitores de ecrã só anunciam alertas que existem);
    vazio, fica escondido só visualmente. */
+.aviso-ok:empty,
+.aviso-app:empty,
 .alerta:empty {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -217,6 +225,19 @@ button, .separadores a, .lateral a, summary {
   color: var(--accent); font-weight: 500; font-size: 15px; text-decoration: none; background: none;
 }
 .ligacao:disabled { color: var(--ink-2); cursor: default; }
+.ligacao.discreta { color: var(--ink-2); font-size: 14px; }
+
+/* Modos do ecrã de entrada */
+.inteira { white-space: nowrap; }
+.esqueci { display: flex; justify-content: flex-end; margin: -10px 0 8px; }
+.esqueci .ligacao { font-size: 14px; }
+.trocar { width: 100%; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 6px; font-size: 15px; color: var(--ink-2); }
+.privacidade { font-size: 13px; line-height: 18px; color: var(--ink-2); margin: -2px 0 16px; }
+/* Só para o gestor de palavras-passe saber a conta (Nova palavra-passe, Definições). */
+.so-gestor { display: none; font-size: 16px; }
+
+/* Mensagem ao abrir a app ("Palavra-passe alterada.") */
+.aviso-app { font-size: 15px; background: var(--card-2); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; }
 
 /* ---------- Folha (baixo no telemóvel, painel à direita no computador) ---------- */
 

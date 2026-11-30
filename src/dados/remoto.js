@@ -20,7 +20,11 @@ function falhou(error) {
 
 export async function criarRemoto({ url, chave, createClient } = {}) {
   createClient ??= (await import(SUPABASE)).createClient;
-  const cliente = createClient(url, chave, { auth: { persistSession: true, storageKey: 'ponto-sessao' } });
+  // detectSessionInUrl: false — as ligações dos e-mails (tokens no #) trata-as o app.js, que as guarda
+  // e tira da barra de endereço antes de haver cliente (e sem estragar o #config=).
+  const cliente = createClient(url, chave, {
+    auth: { persistSession: true, storageKey: 'ponto-sessao', detectSessionInUrl: false, flowType: 'implicit' },
+  });
 
   async function lerTabela(tabela) {
     const linhas = [];
