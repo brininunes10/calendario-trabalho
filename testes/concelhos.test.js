@@ -71,3 +71,11 @@ test('feriado municipal no mapa de feriados', () => {
   // 13 nacionais + o municipal.
   expect(feriados(2026, { carnaval: false, concelho: 'lisboa' }).size).toBe(14);
 });
+
+test('feriado municipal que coincide com um nacional: fica o nome do nacional e o mapa não cresce', () => {
+  // Gondomar: segunda-feira a seguir a 1 de outubro, em 2026 é 5 de outubro.
+  const com = feriados(2026, { carnaval: true, concelho: 'gondomar' });
+  const sem = feriados(2026, { carnaval: true });
+  expect(com.get('2026-10-05')).toBe('Implantação da República');
+  expect(com.size).toBe(sem.size);
+});
