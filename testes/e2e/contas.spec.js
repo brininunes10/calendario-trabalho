@@ -546,3 +546,67 @@ test.describe('Definições → Conta', () => {
     await expect(page.getByRole('region', { name: 'Conta' })).toHaveCount(0);
   });
 });
+
+test('ligação de outra conta: "Mudar e perder" pára o envio a meio; nada chega ao servidor com a sessão nova', async ({ page }) => {
+  test.setTimeout(60000);
+  await comConfig(page);
+  await comSessao(page, { email: 'atual@exemplo.pt' });
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('falso-pendurado', '1'));
+  await page.evaluate(async () => {
+    const { estado } = await import('/src/app.js');
+    const { opAnexo } = await import('/src/ui/imagem.js');
+    await estado.sync.aplicar(opAnexo({ quem: 'u', blob: new Blob(['x'], { type: 'text/plain' }), nome: 'a.txt' }));
+    await estado.sync.aplicar({ tabela: 'dias', tipo: 'upsert', linha: { data: '2026-11-24', tipo: 'ferias' } });
+  });
+  expect(await fila(page)).toHaveLength(2);
+  await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'w')}`);
+  await expect(page.getByText('Há 2 alterações por enviar da conta atual.')).toBeVisible();
+  // O servidor responde, mas o envio do ficheiro fica pendurado.
+  await page.evaluate(() => { localStorage.removeItem('falso-pendurado'); localStorage.setItem('falso-upload-pendurado', '1'); });
+  await page.getByRole('button', { name: 'Enviar e mudar de conta' }).click();
+  const falhou = 'Não foi possível enviar 2 alterações. Se mudar de conta agora, perdem-se.';
+  await expect(page.getByRole('alert')).toHaveText(falhou, { timeout: 15000 });
+  // Tentar outra vez junta-se ao envio que ainda corre (não começa outro).
+  await page.getByRole('button', { name: 'Tentar enviar outra vez' }).click();
+  await expect(page.getByRole('button', { name: 'Tentar enviar outra vez' })).toBeEnabled({ timeout: 15000 });
+  expect((await falso(page)).pedidos.filter((p) => p.tipo === 'upload')).toHaveLength(1);
+
+  await page.getByRole('button', { name: 'Mudar e perder as alterações' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Nova palavra-passe' })).toBeVisible();
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('w');
+  // O envio pendurado termina já com a sessão nova guardada: nada mais pode seguir.
+  await page.evaluate(() => localStorage.removeItem('falso-upload-pendurado'));
+  await page.waitForTimeout(1000);
+  await page.getByLabel('Nova palavra-passe').fill('uma-senha-nova');
+  await confirmar(page).fill('uma-senha-nova');
+  await page.getByRole('button', { name: 'Guardar palavra-passe' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await page.waitForTimeout(500);
+  const pedidos = (await falso(page)).pedidos;
+  expect(pedidos.filter((p) => p.tabela === 'dias' || p.tabela === 'anexos')).toEqual([]);
+  expect(pedidos.filter((p) => p.token === 'tok-w')).toEqual([]);
+  expect(pedidos.filter((p) => p.tipo === 'upload')).toHaveLength(1);
+  expect(await fila(page)).toEqual([]);
+});
+
+test('outro separador grava a sessão de outra conta: Cancelar não termina essa sessão', async ({ page, context }) => {
+  await sessaoComPendente(page);
+  const outro = await context.newPage();
+  await semRede(outro);
+  await outro.goto('/?demo&hoje=2026-11-27');
+  await outro.evaluate(() => localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'tok-v', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'v', email: 'v@exemplo.pt' } })));
+  await expect(page.getByText(PERDEM_SE)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Para enviar as alterações, entre com a conta anterior.' })).toBeVisible();
+  // A sessão do outro separador fica; a cópia local e a fila também.
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('v');
+  expect(await dono(page)).toBe('u');
+  await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+  await senha(page).fill('certa');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(await fila(page)).toHaveLength(1);
+});

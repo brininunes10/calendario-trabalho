@@ -193,12 +193,30 @@ async function contarFila() {
   }
 }
 
-// Tenta enviar as alterações por enviar da conta atual (no máximo 10 s); devolve quantas ficaram.
-async function enviarFila(local, remoto) {
-  const s = criarSync(local, remoto);
-  await s.pronto;
-  await Promise.race([s.sincronizar().catch(() => {}), new Promise((r) => { setTimeout(r, 10000); })]);
-  return (await local.fila()).length;
+// Envio da fila da conta atual antes de mudar de conta (ecrã "Esta ligação é de outra conta").
+// Um só criarSync por envio ("Tentar enviar outra vez" junta-se ao que estiver a correr). abandonar()
+// pára-o de vez antes de a sessão mudar: o remoto verifica a paragem antes de cada pedido (nenhum pedido
+// sai depois disso, nem com a sessão nova) e espera-se, com limite, pelo pedido que já ia a caminho.
+const esperar = (ms) => new Promise((r) => { setTimeout(r, ms); });
+function envioDaFila(local, remoto) {
+  let abandonado = false;
+  let sync = null;
+  let emCurso = null;
+  return {
+    // Tenta enviar (no máximo 10 s de espera); devolve quantas alterações ficaram.
+    async enviar() {
+      if (abandonado) throw new Error('envio abandonado');
+      sync ??= criarSync(local, remoto.comParagem(() => abandonado));
+      await sync.pronto;
+      emCurso ??= sync.sincronizar().catch(() => {}).finally(() => { emCurso = null; });
+      await Promise.race([emCurso, esperar(10000)]);
+      return (await local.fila()).length;
+    },
+    async abandonar() {
+      abandonado = true;
+      if (emCurso) await Promise.race([emCurso, esperar(3000)]);
+    },
+  };
 }
 
 // Usa a ligação guardada. Devolve { aviso, erro } (ecrã Entrar ou, com sessão, mensagem na app) e
@@ -233,15 +251,18 @@ async function usarLigacao(remoto, l) {
       try { local = await abrir(BASE); pendentes = (await local.fila()).length; } catch (erro) { console.error(erro); }
     }
     let escolha = 'mudar';
+    // Só se pode enviar com a sessão da conta dona das alterações.
+    const envio = local && atual && atual === dono ? envioDaFila(local, remoto) : null;
     if ((atual && atual !== id) || pendentes > 0) {
       escolha = await mostrarOutraConta(raiz, {
         emailNovo: nova.user?.email ?? '',
         emailAtual: atual ? lerJson(SESSAO)?.user?.email ?? '' : '',
         pendentes,
-        // Só se pode enviar com a sessão da conta dona das alterações.
-        enviar: local && atual && atual === dono ? () => enviarFila(local, remoto) : null,
+        enviar: envio ? () => envio.enviar() : null,
       });
     }
+    // Antes de a sessão mudar (ou de a app abrir com a conta atual), o envio daqui pára de vez.
+    await envio?.abandonar();
     try { local?.fechar(); } catch { /* já fechada */ }
     if (escolha !== 'mudar') {
       return { aviso: 'A ligação do e-mail não foi usada. Para mudar de conta, termine primeiro a sessão nas Definições e peça outra ligação.' };
@@ -278,6 +299,7 @@ async function arrancar() {
   } else {
     let erroConfig = erroFragmento;
     let proximaEntrada = null; // mensagem para o ecrã Entrar na volta seguinte
+    let ignorarSessao = false; // a sessão guardada é de outra conta (outro separador) e a pessoa não a quis aqui
     for (;;) {
       let config = configValida(lerJson(CONFIG));
       if (!config) {
@@ -310,8 +332,8 @@ async function arrancar() {
       // Sem rede e com sessão guardada: segue para a app com o que está no aparelho. Com o token
       // de acesso expirado, o supabase-js tentaria renová-lo (e esperava uns 25 s pela rede).
       // Quando a rede voltar, renova-se sozinho; só um "não" do servidor manda entrar outra vez.
-      if (semLigacao() && idGuardado()) { dono = idGuardado(); break; }
-      const { data, error } = await auth.getSession().catch((e) => ({ data: {}, error: e }));
+      if (!ignorarSessao && semLigacao() && idGuardado()) { dono = idGuardado(); break; }
+      const { data, error } = ignorarSessao ? { data: {} } : await auth.getSession().catch((e) => ({ data: {}, error: e }));
       if (data?.session) {
         // Ligação de recuperação aberta: pede a palavra-passe nova antes de abrir a app (também
         // se a app foi fechada a meio).
@@ -333,8 +355,8 @@ async function arrancar() {
         const anterior = localStorage.getItem(DONO);
         const pendentes = id && anterior && anterior !== id && !entrada.confirmouMudar ? await contarFila() : 0;
         if (pendentes && !(await mostrarPerderAlteracoes(raiz, { pendentes }))) {
-          try { await auth.signOut({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
-          localStorage.removeItem(SESSAO);
+          // Esta sessão não é deste separador (gravou-a outro): não se termina, só não se usa aqui.
+          ignorarSessao = true;
           proximaEntrada = { aviso: 'Para enviar as alterações, entre com a conta anterior.' };
           continue;
         }
@@ -343,7 +365,7 @@ async function arrancar() {
         dono = id;
         break;
       }
-      if (erroDeRede(error) && idGuardado()) { dono = idGuardado(); break; }
+      if (!ignorarSessao && erroDeRede(error) && idGuardado()) { dono = idGuardado(); break; }
       let sessaoNova;
       try {
         sessaoNova = await mostrarEntrar(raiz, auth, { aviso: entrada.aviso, erro: entrada.erro });

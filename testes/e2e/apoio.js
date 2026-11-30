@@ -2,7 +2,7 @@
 // O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], opcoes: null });
+const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -20,9 +20,13 @@ async function responder(auth) {
   const erro = JSON.parse(localStorage.getItem('falso-select-erro') ?? 'null');
   return erro ? { data: null, error: erro } : { data: [], error: null };
 }
-function consulta(auth) {
+// Cada escrita no servidor fica registada com o token da sessão guardada nesse momento (o que o
+// supabase-js mandaria): chamadas.pedidos = [{ tipo: 'upsert' | 'upload', tabela, token }].
+const tokenAgora = () => JSON.parse(localStorage.getItem(CHAVE) ?? 'null')?.access_token ?? null;
+function consulta(auth, tabela) {
   const q = {
-    select: () => q, order: () => q, range: () => q, eq: () => q, upsert: () => q,
+    select: () => q, order: () => q, range: () => q, eq: () => q,
+    upsert: () => { chamadas.pedidos.push({ tipo: 'upsert', tabela, token: tokenAgora() }); return q; },
     maybeSingle: () => responder(auth).then((r) => (r.error ? r : { data: null, error: null })),
     then: (ok, ko) => responder(auth).then(ok, ko),
   };
@@ -140,7 +144,17 @@ export function createClient(url, chave, opcoes) {
     async signOut() { store.removeItem(CHAVE); return { error: null }; },
     onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
   };
-  return { auth, from: () => consulta(auth), storage: { from: () => ({}) } };
+  // Storage: localStorage 'falso-upload-pendurado' segura o envio até ser apagado.
+  const storage = {
+    from: () => ({
+      async upload() {
+        chamadas.pedidos.push({ tipo: 'upload', tabela: 'storage', token: tokenAgora() });
+        while (localStorage.getItem('falso-upload-pendurado')) await new Promise((r) => { setTimeout(r, 50); });
+        return { data: {}, error: null };
+      },
+    }),
+  };
+  return { auth, from: (t) => consulta(auth, t), storage };
 }
 `;
 

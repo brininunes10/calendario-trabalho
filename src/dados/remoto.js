@@ -26,68 +26,85 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
     auth: { persistSession: true, storageKey: 'ponto-sessao', detectSessionInUrl: false, flowType: 'implicit' },
   });
 
-  async function lerTabela(tabela) {
-    const linhas = [];
-    for (let i = 0; ; i += PAGINA) {
-      // Ordem pela chave (única para a pessoa) para as páginas não saltarem nem repetirem linhas.
-      let q = cliente.from(tabela).select('*');
-      for (const c of CHAVES[tabela]) q = q.order(c);
-      const { data, error } = await q.range(i, i + PAGINA - 1);
-      falhou(error);
-      linhas.push(...(data ?? []));
-      if (!data || data.length < PAGINA) return linhas;
+  // Pedidos às tabelas e ao Storage. parar(): true depois de a app abandonar esta sincronização (vai
+  // mudar de conta); verifica-se antes de cada pedido, porque um pedido feito depois disso já podia
+  // levar a sessão da conta nova.
+  function criarApi(parar = () => false) {
+    const continuar = () => { if (parar()) throw new Error('sincronização abandonada'); };
+
+    async function lerTabela(tabela) {
+      const linhas = [];
+      for (let i = 0; ; i += PAGINA) {
+        // Ordem pela chave (única para a pessoa) para as páginas não saltarem nem repetirem linhas.
+        continuar();
+        let q = cliente.from(tabela).select('*');
+        for (const c of CHAVES[tabela]) q = q.order(c);
+        const { data, error } = await q.range(i, i + PAGINA - 1);
+        falhou(error);
+        linhas.push(...(data ?? []));
+        if (!data || data.length < PAGINA) return linhas;
+      }
     }
+
+    return {
+      // Lê sempre tudo (ver sync.js). Inclui as linhas marcadas como apagadas.
+      async puxar() {
+        const tabelas = {};
+        for (const t of TABELAS) tabelas[t] = await lerTabela(t);
+        return { tabelas };
+      },
+
+      async enviar(op) {
+        const { tabela, tipo, linha } = op;
+        if (SO_INSERCAO.includes(tabela)) {
+          if (tipo !== 'insert') throw new Error(`${tabela}: só se acrescentam linhas`);
+          continuar();
+          // "on conflict do nothing": reenviar depois de um erro de rede não duplica nem altera.
+          const { error } = await cliente.from(tabela).upsert(sem(linha, DO_SERVIDOR), { onConflict: 'id', ignoreDuplicates: true });
+          return falhou(error);
+        }
+        if (!EDITAVEIS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);
+        // Apagar é um upsert com apagado = true (sync.js); não há DELETE.
+        if (tipo !== 'upsert') throw new Error(`${tabela}: só upsert`);
+        // Ganha a alteração mais recente: se o servidor já tem uma mais nova, fica a dele.
+        continuar();
+        let q = cliente.from(tabela).select('atualizado_em');
+        for (const [c, v] of Object.entries(chaveDe(tabela, linha))) q = q.eq(c, v);
+        const { data: existente, error: e1 } = await q.maybeSingle();
+        falhou(e1);
+        if (existente && maisRecente(existente.atualizado_em, linha.atualizado_em)) return;
+        continuar();
+        const { error } = await cliente.from(tabela).upsert(sem(linha, ['user_id']), { onConflict: conflito(tabela) });
+        return falhou(error);
+      },
+
+      async enviarFicheiro(caminho, blob) {
+        // Sem substituir: o bucket não deixa. Se já lá está (reenvio), conta como enviado.
+        continuar();
+        const { error } = await cliente.storage.from(BUCKET).upload(caminho, blob, { contentType: blob.type || undefined, upsert: false });
+        if (!error) return;
+        const jaExiste = String(error.statusCode ?? error.status ?? '') === '409' || /duplicate|already exists/i.test(error.message ?? '');
+        if (!jaExiste) falhou(error);
+      },
+
+      async urlTemporario(caminho) {
+        const { data, error } = await cliente.storage.from(BUCKET).createSignedUrl(caminho, 3600);
+        falhou(error);
+        return data.signedUrl;
+      },
+    };
   }
 
   return {
     cliente,
+    ...criarApi(),
+    // A mesma ligação com uma paragem própria (sincronização da conta anterior antes de mudar de conta).
+    comParagem: (parar) => criarApi(parar),
 
     // Cliente de autenticação só em memória (não toca na sessão guardada): a app verifica uma ligação
     // de e-mail com ele e só depois decide se a sessão passa para o cliente principal (app.js).
     authTemporario: () => createClient(url, chave, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: 'implicit' },
     }).auth,
-
-    // Lê sempre tudo (ver sync.js). Inclui as linhas marcadas como apagadas.
-    async puxar() {
-      const tabelas = {};
-      for (const t of TABELAS) tabelas[t] = await lerTabela(t);
-      return { tabelas };
-    },
-
-    async enviar(op) {
-      const { tabela, tipo, linha } = op;
-      if (SO_INSERCAO.includes(tabela)) {
-        if (tipo !== 'insert') throw new Error(`${tabela}: só se acrescentam linhas`);
-        // "on conflict do nothing": reenviar depois de um erro de rede não duplica nem altera.
-        const { error } = await cliente.from(tabela).upsert(sem(linha, DO_SERVIDOR), { onConflict: 'id', ignoreDuplicates: true });
-        return falhou(error);
-      }
-      if (!EDITAVEIS.includes(tabela)) throw new Error(`tabela desconhecida: ${tabela}`);
-      // Apagar é um upsert com apagado = true (sync.js); não há DELETE.
-      if (tipo !== 'upsert') throw new Error(`${tabela}: só upsert`);
-      // Ganha a alteração mais recente: se o servidor já tem uma mais nova, fica a dele.
-      let q = cliente.from(tabela).select('atualizado_em');
-      for (const [c, v] of Object.entries(chaveDe(tabela, linha))) q = q.eq(c, v);
-      const { data: existente, error: e1 } = await q.maybeSingle();
-      falhou(e1);
-      if (existente && maisRecente(existente.atualizado_em, linha.atualizado_em)) return;
-      const { error } = await cliente.from(tabela).upsert(sem(linha, ['user_id']), { onConflict: conflito(tabela) });
-      return falhou(error);
-    },
-
-    async enviarFicheiro(caminho, blob) {
-      // Sem substituir: o bucket não deixa. Se já lá está (reenvio), conta como enviado.
-      const { error } = await cliente.storage.from(BUCKET).upload(caminho, blob, { contentType: blob.type || undefined, upsert: false });
-      if (!error) return;
-      const jaExiste = String(error.statusCode ?? error.status ?? '') === '409' || /duplicate|already exists/i.test(error.message ?? '');
-      if (!jaExiste) falhou(error);
-    },
-
-    async urlTemporario(caminho) {
-      const { data, error } = await cliente.storage.from(BUCKET).createSignedUrl(caminho, 3600);
-      falhou(error);
-      return data.signedUrl;
-    },
   };
 }
