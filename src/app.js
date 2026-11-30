@@ -16,7 +16,7 @@ import { mostrarMes as desenharMes } from './ui/mes.js';
 import { mostrarAno as desenharAno } from './ui/ano.js';
 import { mostrarNotas } from './ui/notas.js';
 import { mostrarDefinicoes } from './ui/definicoes.js';
-import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, mostrarContinuarLigacao, mostrarOutraConta, configValida, erroDeRedeAuth } from './ui/entrar.js';
+import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, mostrarContinuarLigacao, mostrarOutraConta, mostrarPerderAlteracoes, configValida, erroDeRedeAuth } from './ui/entrar.js';
 import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
 
@@ -180,6 +180,19 @@ function ligacaoPendente() {
   return null;
 }
 
+// Alterações por enviar na cópia local (de quem for a dona); 0 se não der para a abrir.
+async function contarFila() {
+  try {
+    const local = await abrir(BASE);
+    const n = (await local.fila()).length;
+    local.fechar();
+    return n;
+  } catch (erro) {
+    console.error(erro);
+    return 0;
+  }
+}
+
 // Tenta enviar as alterações por enviar da conta atual (no máximo 10 s); devolve quantas ficaram.
 async function enviarFila(local, remoto) {
   const s = criarSync(local, remoto);
@@ -240,7 +253,8 @@ async function usarLigacao(remoto, l) {
     return { erro: erroDeRedeAuth(r2.error) ? 'Sem ligação. Tente outra vez quando tiver rede.' : EXPIROU };
   }
   if (tipo === 'recovery') localStorage.setItem(NOVA_SENHA, id ?? '');
-  return ['signup', 'email'].includes(tipo) ? { avisoApp: 'Conta confirmada.' } : {};
+  // confirmouMudar: a pessoa já escolheu mudar (e perder o que não se enviou); não se pergunta outra vez.
+  return { confirmouMudar: true, ...(['signup', 'email'].includes(tipo) ? { avisoApp: 'Conta confirmada.' } : {}) };
 }
 
 // ---------- Arranque ----------
@@ -263,6 +277,7 @@ async function arrancar() {
     estado.remoto = criarDemo();
   } else {
     let erroConfig = erroFragmento;
+    let proximaEntrada = null; // mensagem para o ecrã Entrar na volta seguinte
     for (;;) {
       let config = configValida(lerJson(CONFIG));
       if (!config) {
@@ -285,7 +300,8 @@ async function arrancar() {
       const auth = estado.remoto.cliente.auth;
       // Ligação de um e-mail (confirmar a conta, recuperar a palavra-passe): dá a sessão, que segue
       // pelo mesmo caminho de sempre (a cópia local de outra conta apaga-se mais abaixo).
-      let entrada = {};
+      let entrada = proximaEntrada ?? {};
+      proximaEntrada = null;
       const pendente = semLigacao() ? null : ligacaoPendente();
       if (pendente) {
         entrada = await usarLigacao(estado.remoto, pendente);
@@ -312,23 +328,46 @@ async function arrancar() {
             continue;
           }
         }
+        // Sessão de outra conta gravada por outro separador, com alterações por enviar da anterior:
+        // também só se perdem com confirmação.
+        const anterior = localStorage.getItem(DONO);
+        const pendentes = id && anterior && anterior !== id && !entrada.confirmouMudar ? await contarFila() : 0;
+        if (pendentes && !(await mostrarPerderAlteracoes(raiz, { pendentes }))) {
+          try { await auth.signOut({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+          localStorage.removeItem(SESSAO);
+          proximaEntrada = { aviso: 'Para enviar as alterações, entre com a conta anterior.' };
+          continue;
+        }
         // Com sessão, o que a ligação tinha para dizer aparece na app.
         if (!avisoApp) avisoApp = entrada.erro || entrada.aviso || '';
         dono = id;
         break;
       }
       if (erroDeRede(error) && idGuardado()) { dono = idGuardado(); break; }
+      let sessaoNova;
       try {
-        const sessao = await mostrarEntrar(raiz, auth, { aviso: entrada.aviso, erro: entrada.erro });
-        dono = sessao?.user?.id ?? idGuardado();
-        enviarRecursosAoSW();
-        break;
+        sessaoNova = await mostrarEntrar(raiz, auth, { aviso: entrada.aviso, erro: entrada.erro });
       } catch {
         // "Mudar a ligação ao Supabase": a cópia local é do projeto antigo.
         localStorage.removeItem(CONFIG);
         localStorage.removeItem(SESSAO);
         await apagarBase(BASE).catch((erro) => console.error(erro)); // se falhar, o DONO apanha-a a seguir
+        continue;
       }
+      const novo = sessaoNova?.user?.id ?? idGuardado();
+      // Entrou (ou criou conta) outra conta e a anterior ainda tem alterações por enviar: só se
+      // perdem se a pessoa confirmar. Sem alterações por enviar, a cópia apaga-se como sempre.
+      const anterior = localStorage.getItem(DONO);
+      const pendentes = novo && anterior && anterior !== novo ? await contarFila() : 0;
+      if (pendentes && !(await mostrarPerderAlteracoes(raiz, { pendentes }))) {
+        try { await auth.signOut({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
+        localStorage.removeItem(SESSAO);
+        proximaEntrada = { aviso: 'Para enviar as alterações, entre com a conta anterior.' };
+        continue;
+      }
+      dono = novo;
+      enviarRecursosAoSW();
+      break;
     }
     // A cópia local é de outra conta (ou de outro projeto): apaga-se antes de abrir, para não ficar
     // à vista nem seguir para o servidor errado. A mesma conta fica com ela (e com a fila).

@@ -351,19 +351,21 @@ test('outra conta no mesmo aparelho: a cópia local da anterior é apagada; a me
   await marcarFerias(page, '2026-11-24');
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('u');
 
-  const entrarComo = async (email) => {
+  const entrarComo = async (email, { confirmar = false } = {}) => {
     await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
-    await page.reload();
+    await page.reload().catch(() => {}); // a app também recarrega sozinha (sessão perdida)
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Palavra-passe', { exact: true }).fill('certa');
     await page.getByRole('button', { name: 'Entrar' }).click();
+    // Com alterações por enviar da conta anterior, só se perdem depois de a pessoa confirmar.
+    if (confirmar) await page.getByRole('button', { name: 'Entrar mesmo assim' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
   };
-  // A mesma conta (sessão perdida): as alterações por enviar continuam.
+  // A mesma conta (sessão perdida): as alterações por enviar continuam, sem perguntar nada.
   await entrarComo('nome@exemplo.pt');
   expect(await fila(page)).toHaveLength(1);
   // Outra conta: nada da anterior fica à vista nem segue para o servidor.
-  await entrarComo('outra@exemplo.pt');
+  await entrarComo('outra@exemplo.pt', { confirmar: true });
   expect(await fila(page)).toEqual([]);
   expect(await ler(page, 'dias')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('v');

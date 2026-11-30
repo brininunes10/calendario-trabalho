@@ -319,10 +319,54 @@ test('aparelho partilhado: criar conta com outra conta apaga a cópia local da a
   await page.reload().catch(() => {});
   await page.getByRole('button', { name: 'Criar conta' }).click();
   await criarConta(page, 'nova@exemplo.pt');
+  // A conta anterior tem alterações por enviar: pergunta antes de as perder.
+  await expect(page.getByText(PERDEM_SE)).toBeVisible();
+  await page.getByRole('button', { name: 'Entrar mesmo assim' }).click();
   await expect(page.getByRole('heading', MES)).toBeVisible();
   expect(await fila(page)).toEqual([]);
   expect(await ler(page, 'dias')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('n');
+});
+
+const PERDEM_SE = 'Há 1 alteração por enviar da conta anterior que ainda não chegou ao servidor. Se entrar com outra conta, perde-se.';
+
+test('entrar com outra conta depois de a sessão se perder, com alterações por enviar: Cancelar não apaga nada', async ({ page }) => {
+  await sessaoComPendente(page);
+  await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
+  await page.reload().catch(() => {});
+  await page.getByLabel('E-mail').fill('outra@exemplo.pt');
+  await senha(page).fill('certa');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByText(PERDEM_SE)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Para enviar as alterações, entre com a conta anterior.' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('u');
+  // A conta anterior entra e encontra a fila.
+  await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+  await senha(page).fill('certa');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(await fila(page)).toHaveLength(1);
+});
+
+test('entrar com outra conta depois de a sessão se perder, sem alterações por enviar: não pergunta', async ({ page }) => {
+  await comConfig(page);
+  await comSessao(page);
+  await page.goto('/?hoje=2026-11-27');
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  await marcarFerias(page, '2026-11-24');
+  await page.evaluate(async () => { await (await import('/src/app.js')).estado.sincronizar(); });
+  await expect.poll(() => fila(page)).toEqual([]); // enviada
+  await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
+  await page.reload().catch(() => {});
+  await page.getByLabel('E-mail').fill('outra@exemplo.pt');
+  await senha(page).fill('certa');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('heading', MES)).toBeVisible();
+  expect(await ler(page, 'dias')).toEqual([]);
+  expect(await dono(page)).toBe('v');
 });
 
 // A pessoa com sessão aberta (u) tem uma alteração por enviar; abre-se a ligação de outra conta (w).
@@ -401,6 +445,8 @@ test('ligação da mesma conta com sessão aberta: não pergunta e a fila fica',
 test('ligação já usada com sessão aberta: a sessão atual não se perde', async ({ page }) => {
   await sessaoComPendente(page);
   await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery', 'usado')}`);
+  // Só muda o #: a app recarrega; o aviso só existe depois disso.
+  await expect(page.getByText('A ligação para mudar a palavra-passe expirou ou já foi usada.', { exact: false })).toBeVisible();
   await expect(page.getByRole('heading', MES)).toBeVisible();
   expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-sessao'))).user.id).toBe('u');
   expect(await fila(page)).toHaveLength(1);
@@ -413,6 +459,10 @@ test('outro separador muda de conta: este para de sincronizar e recarrega na con
   await outro.goto('/?demo&hoje=2026-11-27');
   // O outro separador grava a sessão de outra conta (como o setSession de uma ligação).
   await outro.evaluate(() => localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'v', email: 'v@exemplo.pt' } })));
+  // Este separador recarrega; a fila da conta anterior só se perde com confirmação.
+  await expect(page.getByText(PERDEM_SE)).toBeVisible();
+  expect(await dono(page)).toBe('u');
+  await page.getByRole('button', { name: 'Entrar mesmo assim' }).click();
   await expect.poll(() => dono(page)).toBe('v');
   await expect(page.getByRole('heading', MES)).toBeVisible();
   expect(await fila(page)).toEqual([]);
@@ -431,6 +481,10 @@ test('sincronizar com uma sessão de outra conta não envia nada (recarrega)', a
     return estado.sincronizar().then(() => 'ok', (e) => e.message);
   }).catch(() => 'ok'); // a página recarrega a meio
   expect(r).toBe('ok');
+  // Recarregou: pergunta antes de perder a fila da conta anterior.
+  await expect(page.getByText(PERDEM_SE)).toBeVisible();
+  expect(await fila(page).catch(() => null)).toBeNull(); // a app ainda não abriu (nada sincronizou)
+  await page.getByRole('button', { name: 'Entrar mesmo assim' }).click();
   await expect.poll(() => dono(page)).toBe('v');
 });
 

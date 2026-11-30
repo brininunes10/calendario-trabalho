@@ -434,3 +434,21 @@ export function mostrarOutraConta(raiz, { emailNovo = '', emailAtual = '', pende
     cancelar.focus({ preventScroll: true });
   });
 }
+
+// Entrou outra conta e a anterior tem alterações que ainda não chegaram ao servidor.
+// Resolve true (entrar mesmo assim: perdem-se) ou false (cancelar).
+export function mostrarPerderAlteracoes(raiz, { pendentes = 1 } = {}) {
+  return new Promise((resolver) => {
+    const um = pendentes === 1;
+    const el = caixa(raiz, `
+      <h1 tabindex="-1">Alterações por enviar</h1>
+      <p class="explica"></p>
+      <button class="botao" type="button" data-cancelar>Cancelar</button>
+      <button class="botao-sec perigo" type="button" data-entrar>Entrar mesmo assim</button>`);
+    el.querySelector('.explica').textContent = `Há ${alteracoes(pendentes)} por enviar da conta anterior que ainda não ${um ? 'chegou' : 'chegaram'} ao servidor. `
+      + `Se entrar com outra conta, ${um ? 'perde-se' : 'perdem-se'}.`;
+    el.querySelector('[data-cancelar]').addEventListener('click', () => resolver(false));
+    el.querySelector('[data-entrar]').addEventListener('click', () => resolver(true));
+    el.querySelector('h1').focus({ preventScroll: true });
+  });
+}
