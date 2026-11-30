@@ -253,7 +253,8 @@ function clienteFalso({ existente = null, erroUpload = null } = {}) {
 test('remoto: inserções só de acrescentar, sem substituir ficheiros', async () => {
   const f = clienteFalso();
   const r = await criarRemoto({ url: 'https://x.supabase.co', chave: 'k', createClient: f.createClient });
-  expect(f.log[0][3]).toEqual({ auth: { persistSession: true, storageKey: 'ponto-sessao' } });
+  // As ligações dos e-mails (tokens no #) trata-as a app, não o supabase-js (ver app.js).
+  expect(f.log[0][3]).toEqual({ auth: { persistSession: true, storageKey: 'ponto-sessao', detectSessionInUrl: false, flowType: 'implicit' } });
   await r.enviar({ tabela: 'nota_versoes', tipo: 'insert', linha: { id: 'v1', nota_id: 'n1', versao: null, criada_em: 'x', texto: 'a' } });
   expect(f.log.at(-1)).toEqual(['nota_versoes', 'upsert', { id: 'v1', nota_id: 'n1', texto: 'a' }, { onConflict: 'id', ignoreDuplicates: true }]);
   await r.enviarFicheiro('u/a1-x.svg', new Blob(['<svg/>'], { type: 'image/svg+xml' }));
@@ -497,4 +498,13 @@ test('descartar uma alteração deixa a linha local quando outra na fila é da m
   await sync.descartar(primeira.id_local);
   expect(sync.pendentes()).toBe(1);
   expect((await local.ler('dias'))[0].tipo).toBe('falta');
+});
+
+test('remoto: o cliente para verificar ligações de e-mail fica só em memória', async () => {
+  const f = clienteFalso();
+  const r = await criarRemoto({ url: 'https://x.supabase.co', chave: 'k', createClient: f.createClient });
+  r.authTemporario();
+  // Nunca grava nem lê a sessão guardada ('ponto-sessao') nem a renova sozinho.
+  expect(f.log.at(-1)).toEqual(['createClient', 'https://x.supabase.co', 'k',
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, flowType: 'implicit' } }]);
 });

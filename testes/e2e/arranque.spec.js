@@ -118,7 +118,7 @@ test('entrar com email e palavra-passe', async ({ page }) => {
 
   await senha.fill('por-confirmar');
   await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByRole('alert')).toHaveText('A conta ainda não está confirmada. Confirme-a no painel do Supabase.');
+  await expect(page.getByRole('alert')).toHaveText('A conta ainda não está confirmada. Abra a ligação que recebeu por e-mail.');
 
   await senha.fill('certa');
   await page.getByRole('button', { name: 'Entrar' }).click();
@@ -317,7 +317,9 @@ test('sessão recusada a meio (renovação revogada): volta a Entrar em vez de "
   await expirarSessao(page);
   await page.evaluate(async () => { (await import('/src/app.js')).estado.sincronizar(); });
   await expect(page.getByLabel('E-mail')).toBeVisible();
-  await expect(page.getByRole('status')).toHaveCount(0);
+  // Nada do estado da sincronização fica à vista (o ecrã Entrar só tem a sua zona de avisos, vazia).
+  await expect(page.locator('.sync')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('');
 });
 
 test('sessão expirada e renovação recusada pelo servidor ao abrir: pede para entrar', async ({ page }) => {
@@ -349,22 +351,55 @@ test('outra conta no mesmo aparelho: a cópia local da anterior é apagada; a me
   await marcarFerias(page, '2026-11-24');
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('u');
 
-  const entrarComo = async (email) => {
+  const entrarComo = async (email, { confirmar = false } = {}) => {
     await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
-    await page.reload();
+    await page.reload().catch(() => {}); // a app também recarrega sozinha (sessão perdida)
     await page.getByLabel('E-mail').fill(email);
     await page.getByLabel('Palavra-passe', { exact: true }).fill('certa');
     await page.getByRole('button', { name: 'Entrar' }).click();
+    // Com alterações por enviar da conta anterior, só se perdem depois de a pessoa confirmar.
+    if (confirmar) await page.getByRole('button', { name: 'Entrar mesmo assim' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Novembro 2026' })).toBeVisible();
   };
-  // A mesma conta (sessão perdida): as alterações por enviar continuam.
+  // A mesma conta (sessão perdida): as alterações por enviar continuam, sem perguntar nada.
   await entrarComo('nome@exemplo.pt');
   expect(await fila(page)).toHaveLength(1);
   // Outra conta: nada da anterior fica à vista nem segue para o servidor.
-  await entrarComo('outra@exemplo.pt');
+  await entrarComo('outra@exemplo.pt', { confirmar: true });
   expect(await fila(page)).toEqual([]);
   expect(await ler(page, 'dias')).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('ponto-dono'))).toBe('v');
+});
+
+test('"Mudar a ligação ao Supabase" só aparece quando o servidor não responde como devia', async ({ page, context }) => {
+  await comConfig(page);
+  await page.goto('/?hoje=2026-11-27');
+  const mudar = page.getByRole('button', { name: 'Mudar a ligação ao Supabase' });
+  const explica = page.getByText('Não foi possível falar com o servidor desta app. Se a ligação estiver errada, pode mudá-la.');
+  const tentar = async (senha) => {
+    await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+    await page.getByLabel('Palavra-passe', { exact: true }).fill(senha);
+    await page.getByRole('button', { name: 'Entrar' }).click();
+  };
+  await expect(page.getByRole('heading', { level: 1, name: 'Entrar' })).toBeVisible();
+  await expect(mudar).toBeHidden();
+  await tentar('errada');
+  await expect(page.getByRole('alert')).toHaveText('E-mail ou palavra-passe errados.');
+  await expect(mudar).toBeHidden();
+  await tentar('muitas');
+  await expect(page.getByRole('alert')).toContainText('Demasiadas tentativas');
+  await expect(mudar).toBeHidden();
+  await tentar('sem-rede');
+  await expect(page.getByRole('alert')).toContainText('Sem ligação');
+  await expect(mudar).toBeHidden();
+  await context.setOffline(true);
+  await tentar('chave-errada');
+  await expect(page.getByRole('alert')).toContainText('Sem ligação');
+  await expect(mudar).toBeHidden();
+  await context.setOffline(false);
+  await tentar('chave-errada');
+  await expect(explica).toBeVisible();
+  await expect(mudar).toBeVisible();
 });
 
 test('"Mudar a ligação ao Supabase" no ecrã Entrar apaga a cópia local', async ({ page }) => {
@@ -376,6 +411,9 @@ test('"Mudar a ligação ao Supabase" no ecrã Entrar apaga a cópia local', asy
   await marcarFerias(page, '2026-11-24');
   await page.evaluate(() => localStorage.removeItem('ponto-sessao'));
   await page.reload();
+  await page.getByLabel('E-mail').fill('nome@exemplo.pt');
+  await page.getByLabel('Palavra-passe', { exact: true }).fill('chave-errada');
+  await page.getByRole('button', { name: 'Entrar' }).click();
   await page.getByRole('button', { name: 'Mudar a ligação ao Supabase' }).click();
   await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toBeVisible();
   await expect.poll(() => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).not.toContain('ponto');

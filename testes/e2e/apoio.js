@@ -2,7 +2,7 @@
 // O cliente do Supabase (CDN) é substituído por um falso que aceita a palavra-passe 'certa'.
 
 const SUPABASE_FALSO = `
-const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0 });
+const chamadas = (globalThis.__supabaseFalso = { entrar: [], renovar: 0, registos: [], recuperar: [], novaSenha: [], ligacoes: [], verificacoes: [], pedidos: [], opcoes: null });
 const CHAVE = 'ponto-sessao';
 // Sem rede: o navegador está offline, ou localStorage 'falso-refresh' = 'rede' (a rede falha
 // apesar de navigator.onLine dizer que há).
@@ -20,50 +20,142 @@ async function responder(auth) {
   const erro = JSON.parse(localStorage.getItem('falso-select-erro') ?? 'null');
   return erro ? { data: null, error: erro } : { data: [], error: null };
 }
-function consulta(auth) {
+// Cada escrita no servidor fica registada com o token da sessão guardada nesse momento (o que o
+// supabase-js mandaria): chamadas.pedidos = [{ tipo: 'upsert' | 'upload', tabela, token }].
+const tokenAgora = () => JSON.parse(localStorage.getItem(CHAVE) ?? 'null')?.access_token ?? null;
+function consulta(auth, tabela) {
   const q = {
-    select: () => q, order: () => q, range: () => q, eq: () => q, upsert: () => q,
+    select: () => q, order: () => q, range: () => q, eq: () => q,
+    upsert: () => { chamadas.pedidos.push({ tipo: 'upsert', tabela, token: tokenAgora() }); return q; },
     maybeSingle: () => responder(auth).then((r) => (r.error ? r : { data: null, error: null })),
     then: (ok, ko) => responder(auth).then(ok, ko),
   };
   return q;
 }
-export function createClient() {
+const erroApi = (message, code, status) => Object.assign(new Error(message), { name: 'AuthApiError', code, status });
+// persistSession: false (cliente temporário da app para verificar ligações): a sessão fica só em
+// memória e nunca toca no localStorage.
+export function createClient(url, chave, opcoes) {
+  const emMemoria = opcoes?.auth?.persistSession === false;
+  if (!emMemoria) chamadas.opcoes = opcoes ?? null;
+  let memoria = null;
+  const store = {
+    getItem: (k) => (emMemoria ? memoria : localStorage.getItem(k)),
+    setItem: (k, v) => { if (emMemoria) memoria = v; else localStorage.setItem(k, v); },
+    removeItem: (k) => { if (emMemoria) memoria = null; else localStorage.removeItem(k); },
+  };
+  // Sessão nova de uma conta (como o servidor a dá ao entrar, registar ou abrir uma ligação de email).
+  // O access_token diz de quem é (como o 'sub' de um JWT): 'tok-<id>'.
+  function sessaoDe(id, email) {
+    const session = { access_token: 'tok-' + id, refresh_token: 'r-' + id, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id, email } };
+    store.setItem(CHAVE, JSON.stringify(session));
+    return session;
+  }
   const auth = {
     // Sessão com expires_at no passado: renova-se como o supabase-js. Sem rede, devolve
     // session: null com um AuthRetryableFetchError e não apaga a sessão guardada.
     // localStorage 'falso-refresh' = 'recusa': o servidor recusa a renovação e a sessão é apagada.
     async getSession() {
-      const s = JSON.parse(localStorage.getItem(CHAVE) ?? 'null');
+      const s = JSON.parse(store.getItem(CHAVE) ?? 'null');
       if (!s) return { data: { session: null }, error: null };
       if (!s.expires_at || s.expires_at * 1000 > Date.now()) return { data: { session: s }, error: null };
       if (semRede()) return { data: { session: null }, error: erroDeRede() };
       if (localStorage.getItem('falso-refresh') === 'recusa') {
-        localStorage.removeItem(CHAVE);
+        store.removeItem(CHAVE);
         const erro = Object.assign(new Error('Invalid Refresh Token: Refresh Token Not Found'), { name: 'AuthApiError', status: 400, code: 'refresh_token_not_found' });
         return { data: { session: null }, error: erro };
       }
       chamadas.renovar++;
       const nova = { ...s, access_token: 'falso-renovado', expires_at: Math.floor(Date.now() / 1000) + 3600 };
-      localStorage.setItem(CHAVE, JSON.stringify(nova));
+      store.setItem(CHAVE, JSON.stringify(nova));
       return { data: { session: nova }, error: null };
     },
     // 'certa' entra; 'sem-rede' simula falha de rede; 'muitas' simula limite de pedidos;
     // 'por-confirmar' simula uma conta criada sem confirmação.
     async signInWithPassword(args) {
       chamadas.entrar.push(args);
+      if (args.password === 'chave-errada') return { data: {}, error: { message: 'Invalid API key', status: 401 } };
       if (args.password === 'sem-rede') return { data: {}, error: { message: 'Failed to fetch' } };
       if (args.password === 'por-confirmar') return { data: {}, error: { message: 'Email not confirmed', code: 'email_not_confirmed', status: 400 } };
       if (args.password === 'muitas') return { data: {}, error: { message: 'Request rate limit reached', status: 429 } };
       if (args.password !== 'certa') return { data: {}, error: { message: 'Invalid login credentials', code: 'invalid_credentials', status: 400 } };
       const session = { access_token: 'falso', user: { id: args.email === 'outra@exemplo.pt' ? 'v' : 'u', email: args.email } };
-      localStorage.setItem(CHAVE, JSON.stringify(session));
+      store.setItem(CHAVE, JSON.stringify(session));
       return { data: { session }, error: null };
     },
-    async signOut() { localStorage.removeItem(CHAVE); return { error: null }; },
+    // Criar conta. Por omissão o servidor pede confirmação por email (sem sessão);
+    // localStorage 'falso-confirmar' = 'desligada' devolve logo a sessão (conta 'n').
+    // E-mails especiais: existe@ (já registado), escondida@ (já registado, resposta disfarçada),
+    // muitos@ (limite de emails), sem-rede@ (falha de rede), fechado@ (registos desligados);
+    // palavra-passe 'fraca1234' (o servidor acha-a fraca).
+    async signUp(args) {
+      chamadas.registos.push(args);
+      const { email, password } = args;
+      if (semRede() || email === 'sem-rede@exemplo.pt') return { data: { user: null, session: null }, error: erroDeRede() };
+      if (email === 'existe@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('User already registered', 'user_already_exists', 422) };
+      if (email === 'fechado@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('Signups not allowed for this instance', 'signup_disabled', 422) };
+      if (email === 'muitos@exemplo.pt') return { data: { user: null, session: null }, error: erroApi('email rate limit exceeded', 'over_email_send_rate_limit', 429) };
+      if (password === 'fraca1234') return { data: { user: null, session: null }, error: erroApi('Password is known to be weak and easy to guess, please choose a different one.', 'weak_password', 422) };
+      if (email === 'escondida@exemplo.pt') return { data: { user: { id: 'x', email, identities: [] }, session: null }, error: null };
+      const user = { id: 'n', email, identities: [{ id: 'i' }] };
+      if (localStorage.getItem('falso-confirmar') === 'desligada') return { data: { user, session: sessaoDe('n', email) }, error: null };
+      return { data: { user, session: null }, error: null };
+    },
+    // Pedir a ligação para mudar a palavra-passe: responde sempre que sim (exceto rede e limite).
+    async resetPasswordForEmail(email, opcoes) {
+      chamadas.recuperar.push({ email, opcoes });
+      if (semRede() || email === 'sem-rede@exemplo.pt') return { data: null, error: erroDeRede() };
+      if (email === 'muitos@exemplo.pt') return { data: null, error: erroApi('email rate limit exceeded', 'over_email_send_rate_limit', 429) };
+      return { data: {}, error: null };
+    },
+    // Mudar a palavra-passe da sessão. 'mesma-senha' é a atual; 'fraca1234' é fraca.
+    async updateUser(atributos) {
+      chamadas.novaSenha.push(atributos);
+      if (semRede()) return { data: { user: null }, error: erroDeRede() };
+      const s = JSON.parse(store.getItem(CHAVE) ?? 'null');
+      if (!s) return { data: { user: null }, error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError', status: 400 }) };
+      if (atributos.password === 'mesma-senha') return { data: { user: null }, error: erroApi('New password should be different from the old password.', 'same_password', 422) };
+      if (atributos.password === 'fraca1234') return { data: { user: null }, error: erroApi('Password is known to be weak and easy to guess, please choose a different one.', 'weak_password', 422) };
+      return { data: { user: s.user }, error: null };
+    },
+    // Tokens de uma ligação de email (#access_token=tok-<id>&refresh_token=…): entra como <id>.
+    // 'tok-usado' (ou outro sem o prefixo) é recusado como um refresh token já usado.
+    async setSession({ access_token, refresh_token }) {
+      chamadas.ligacoes.push({ access_token, refresh_token });
+      if (semRede()) return { data: { session: null, user: null }, error: erroDeRede() };
+      if (!/^tok-/.test(access_token ?? '') || access_token === 'tok-usado' || !refresh_token) {
+        return { data: { session: null, user: null }, error: erroApi('Invalid Refresh Token: Already Used', 'refresh_token_already_used', 400) };
+      }
+      const id = access_token.slice(4);
+      const session = sessaoDe(id, id + '@exemplo.pt');
+      return { data: { session, user: session.user }, error: null };
+    },
+    // Ligação com token_hash (#token_hash=hash-<id>&type=…): verifyOtp entra como <id>.
+    // 'hash-usado' já foi usado ou expirou.
+    async verifyOtp(args) {
+      chamadas.verificacoes.push(args);
+      if (semRede()) return { data: { session: null, user: null }, error: erroDeRede() };
+      if (!/^hash-/.test(args.token_hash ?? '') || args.token_hash === 'hash-usado') {
+        return { data: { session: null, user: null }, error: erroApi('Email link is invalid or has expired', 'otp_expired', 403) };
+      }
+      const id = args.token_hash.slice(5);
+      const session = sessaoDe(id, id + '@exemplo.pt');
+      return { data: { session, user: session.user }, error: null };
+    },
+    async signOut() { store.removeItem(CHAVE); return { error: null }; },
     onAuthStateChange() { return { data: { subscription: { unsubscribe() {} } } }; },
   };
-  return { auth, from: () => consulta(auth), storage: { from: () => ({}) } };
+  // Storage: localStorage 'falso-upload-pendurado' segura o envio até ser apagado.
+  const storage = {
+    from: () => ({
+      async upload() {
+        chamadas.pedidos.push({ tipo: 'upload', tabela: 'storage', token: tokenAgora() });
+        while (localStorage.getItem('falso-upload-pendurado')) await new Promise((r) => { setTimeout(r, 50); });
+        return { data: {}, error: null };
+      },
+    }),
+  };
+  return { auth, from: (t) => consulta(auth, t), storage };
 }
 `;
 
@@ -93,13 +185,13 @@ export async function comConfig(page, c = CONFIG) {
 
 // Sessão já iniciada (só na primeira abertura: um reload não a repõe).
 // expirada: o token de acesso já passou da hora (expires_at no passado); id: o user_id.
-export async function comSessao(page, { expirada = false, id = 'u' } = {}) {
-  await page.addInitScript(({ expirada, id }) => {
+export async function comSessao(page, { expirada = false, id = 'u', email } = {}) {
+  await page.addInitScript(({ expirada, id, email }) => {
     if (sessionStorage.getItem('sessao-posta')) return;
     sessionStorage.setItem('sessao-posta', '1');
     const expires_at = Math.floor(Date.now() / 1000) + (expirada ? -60 : 3600);
-    localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at, user: { id } }));
-  }, { expirada, id });
+    localStorage.setItem('ponto-sessao', JSON.stringify({ access_token: 'falso', refresh_token: 'r', expires_at, user: { id, ...(email ? { email } : {}) } }));
+  }, { expirada, id, email });
 }
 
 // O token de acesso passa da hora (como uma hora depois de entrar).
@@ -128,3 +220,13 @@ export async function tamanhosDosCampos(page) {
 export async function comServidorPendurado(page) {
   await page.addInitScript(() => localStorage.setItem('falso-pendurado', '1'));
 }
+
+// O servidor cria contas sem pedir confirmação (devolve logo a sessão).
+export async function semConfirmacao(page) {
+  await page.addInitScript(() => localStorage.setItem('falso-confirmar', 'desligada'));
+}
+
+// Fragmento de uma ligação de email do Supabase (fluxo implícito).
+// Ligação com token_hash (modelos de e-mail do docs/instalar.md).
+export const ligacaoHash = (tipo, id = 'w') => `#token_hash=hash-${id}&type=${tipo}`;
+export const ligacaoEmail = (tipo, id = 'w') => `#access_token=tok-${id}&expires_at=9999999999&expires_in=3600&refresh_token=r-${id}&token_type=bearer&type=${tipo}`;

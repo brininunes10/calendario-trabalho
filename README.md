@@ -6,10 +6,12 @@ O Ponto é uma app para o telemóvel e para o computador que substitui o calend�
 
 Siga o guia [docs/instalar.md](docs/instalar.md): criar o projeto no Supabase, publicar a app e ligar cada aparelho.
 
+Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na app (com confirmação por e-mail), pode recuperar a palavra-passe se a esquecer e mudá-la nas Definições. Cada conta só vê os seus dados. Num aparelho partilhado, ao entrar com outra conta, a cópia local da anterior é apagada.
+
 ## Privacidade
 
 - Este repositório não tem dados pessoais: nem nomes, nem emails, nem endereços de projetos, nem chaves.
-- Os dados ficam no projeto Supabase de quem usa a app, com regras que só deixam cada conta ver os seus.
+- Os dados ficam no projeto Supabase de quem gere a app, com regras que só deixam cada conta ver os seus. Quem gere o projeto consegue vê-los no painel; o ecrã **Criar conta** avisa disto e diz que, para apagar a conta, se pede a essa pessoa (como fazer: [docs/instalar.md](docs/instalar.md), passo 3.6).
 - O endereço do projeto e a chave pública colam-se uma vez em cada aparelho e ficam guardados só nesse aparelho.
 - Os testes usam apenas dados inventados.
 
