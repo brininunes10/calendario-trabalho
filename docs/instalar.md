@@ -184,9 +184,11 @@ A chave pública (`anon` ou `sb_publishable_…`) pode ficar no telemóvel. A ch
 
 ## 5. Ligação de configuração para outras pessoas
 
-Cada pessoa precisa do endereço do projeto e da chave pública no seu aparelho. O mais simples é enviar-lhe a ligação de configuração (passo 8): o endereço da app seguido de `#config=…`. A chave pública pode ser partilhada com quem vai usar a app, mas não a ponha em sítios públicos.
+O projeto por omissão está definido no ficheiro `config.js`, na raiz do repositório (`CONFIG_PADRAO`, com o endereço e a chave). Nele só pode estar a chave **publicável** (`sb_publishable_…`), nunca a chave secreta nem a `service_role`. Quem abre o endereço simples da app liga-se a esse projeto, sem mais nada a fazer.
 
-Se alguém abrir a ligação de um e-mail (confirmar a conta ou mudar a palavra-passe) num navegador que ainda não tem a configuração, a app pede primeiro a ligação ao Supabase. Se o endereço e a chave forem escritos nesse separador, ou a ligação de configuração for aberta nesse mesmo separador, a app continua a seguir (dentro de uma hora). Se o separador fechar, a ligação do e-mail esquece-se e é preciso pedir outra.
+A ligação de configuração (o endereço da app seguido de `#config=…`) passa a ser opcional: serve para ligar um aparelho a outro projeto. A configuração guardada no aparelho tem sempre prioridade sobre o `config.js`. A chave pública pode ser partilhada com quem vai usar a app, mas não a ponha em sítios públicos.
+
+Se alguém abrir a ligação de um e-mail (confirmar a conta ou mudar a palavra-passe) num navegador que ainda não tem a configuração, a app usa o projeto do `config.js` (se estiver vazio, pede primeiro a ligação ao Supabase). Se o endereço e a chave forem escritos nesse separador, ou a ligação de configuração for aberta nesse mesmo separador, a app continua a seguir (dentro de uma hora). Se o separador fechar, a ligação do e-mail esquece-se e é preciso pedir outra.
 
 Se a ligação for de outra conta que não a da sessão aberta no aparelho, a app pergunta antes de mudar de conta e deixa enviar primeiro as alterações por enviar.
 
@@ -216,7 +218,7 @@ O GitHub desliga os pedidos automáticos de um repositório que fique 60 dias se
 Isto faz-se uma vez em cada aparelho (iPhone, computador, …).
 
 1. Abra a app no navegador, no endereço do passo 6.
-2. No ecrã **Ligar ao Supabase**, cole o endereço e a chave pública do passo 4. Ficam guardados só neste aparelho.
+2. Com o projeto definido no `config.js` (passo 5), a app abre logo no ecrã de entrada e este passo não é preciso. Só para outro projeto: no ecrã **Ligar ao Supabase** (ou em **Mudar ligação**), cole o endereço e a chave pública do passo 4; ficam guardados só neste aparelho.
    Em alternativa, abra uma ligação de configuração, que já traz os dois: o endereço da app seguido de `#config=…`. A app guarda os dados e tira-os logo da barra de endereço. Não partilhe essa ligação em sítios públicos.
 3. Entre com o e-mail e a palavra-passe ou, se ainda não tem conta, carregue em **Criar conta** e confirme o e-mail.
 4. Se o aparelho perguntar, aceite guardar a palavra-passe.

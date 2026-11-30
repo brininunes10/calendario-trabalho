@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { semRede, comConfig, comSessao, comErroNasLeituras, comServidorPendurado, comRenovacao, expirarSessao, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
+import { semRede, comConfig, comSessao, comErroNasLeituras, comServidorPendurado, comRenovacao, expirarSessao, semConfigPadrao, configB64, CONFIG, tamanhosDosCampos } from './apoio.js';
 
 const DEMO = '/?demo&hoje=2026-11-27';
 const ehIphone = (info) => info.project.name === 'iphone';
@@ -38,6 +38,7 @@ test('meta viewport cobre o ecrã e não impede o zoom', async ({ page }) => {
 });
 
 test('sem configuração pede o endereço e a chave do Supabase', async ({ page }) => {
+  await semConfigPadrao(page);
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toBeVisible();
   await expect(page.getByLabel('Endereço')).toBeVisible();
@@ -52,7 +53,32 @@ test('sem configuração pede o endereço e a chave do Supabase', async ({ page 
   expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
 });
 
+test('endereço simples, sem configuração guardada: abre Entrar com o projeto do config.js', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ligar ao Supabase' })).toHaveCount(0);
+  const { CONFIG_PADRAO } = await import('../../config.js');
+  expect(CONFIG_PADRAO.chave).toMatch(/^sb_publishable_/);
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.clientes)).toEqual([CONFIG_PADRAO]);
+  expect(await page.evaluate(() => localStorage.getItem('ponto-config'))).toBeNull();
+});
+
+test('a configuração guardada no aparelho ganha ao config.js', async ({ page }) => {
+  await comConfig(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.clientes)).toEqual([CONFIG]);
+});
+
+test('a ligação #config= ganha ao config.js', async ({ page }) => {
+  await page.goto(`/#config=${configB64()}`);
+  await expect(page.getByRole('heading', { name: 'Entrar' })).toBeVisible();
+  expect(await page.evaluate(() => globalThis.__supabaseFalso.clientes)).toEqual([CONFIG]);
+  expect(JSON.parse(await page.evaluate(() => localStorage.getItem('ponto-config')))).toEqual(CONFIG);
+});
+
 test('endereço que não é https fica recusado', async ({ page }) => {
+  await semConfigPadrao(page);
   await page.goto('/');
   await page.getByLabel('Endereço').fill('exemplo');
   await page.getByLabel('Chave').fill('x');
@@ -70,6 +96,7 @@ test('a ligação de configuração guarda os valores e limpa o fragmento', asyn
 });
 
 test('ligação de configuração estragada sai da barra de endereço e avisa', async ({ page }) => {
+  await semConfigPadrao(page);
   await page.goto('/#config=%E0%A4%A');
   await expect(page.getByRole('alert')).toContainText('não é válida');
   expect(await page.evaluate(() => location.hash)).toBe('');

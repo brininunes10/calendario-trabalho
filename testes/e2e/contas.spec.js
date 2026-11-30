@@ -1,7 +1,7 @@
 // Contas para várias pessoas (spec 7.1): criar conta, recuperar a palavra-passe, ligações de email
 // e mudar a palavra-passe nas Definições. O Supabase é o falso de apoio.js.
 import { test, expect } from '@playwright/test';
-import { semRede, comConfig, comSessao, semConfirmacao, ligacaoEmail, ligacaoHash, tamanhosDosCampos, configB64, CONFIG } from './apoio.js';
+import { semRede, comConfig, comSessao, semConfirmacao, ligacaoEmail, ligacaoHash, tamanhosDosCampos, configB64, CONFIG, semConfigPadrao } from './apoio.js';
 
 const MES = { level: 1, name: 'Novembro 2026' };
 const falso = (page) => page.evaluate(() => globalThis.__supabaseFalso);
@@ -242,6 +242,7 @@ test('ligação expirada ou de recuperação já usada: explica e pede outra', a
 });
 
 test('ligação de e-mail num aparelho ainda sem ligação ao Supabase: pede a ligação e continua depois', async ({ page }) => {
+  await semConfigPadrao(page);
   await page.goto(`/?hoje=2026-11-27${ligacaoEmail('recovery')}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
   await expect(page.getByText('Para continuar com a ligação do e-mail, ligue primeiro este aparelho ao Supabase')).toBeVisible();
@@ -253,6 +254,7 @@ test('ligação de e-mail num aparelho ainda sem ligação ao Supabase: pede a l
 });
 
 test('ligação de e-mail sem configuração: escrever o endereço e a chave também continua', async ({ page }) => {
+  await semConfigPadrao(page);
   await page.goto(`/${ligacaoEmail('signup', 'n')}`);
   await page.getByLabel('Endereço').fill(CONFIG.url);
   await page.getByLabel('Chave').fill(CONFIG.chave);
@@ -262,6 +264,7 @@ test('ligação de e-mail sem configuração: escrever o endereço e a chave tam
 });
 
 test('a ligação à espera fica só neste separador (sessionStorage), nunca no localStorage', async ({ page, context }) => {
+  await semConfigPadrao(page);
   await page.goto(`/${ligacaoEmail('recovery')}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tok-w');
@@ -269,6 +272,7 @@ test('a ligação à espera fica só neste separador (sessionStorage), nunca no 
   // Outro separador (ou o mesmo navegador depois de fechar este) não a vê.
   const outra = await context.newPage();
   await semRede(outra);
+  await semConfigPadrao(outra);
   await outra.goto('/');
   await expect(outra.getByRole('heading', { level: 1, name: 'Ligar ao Supabase' })).toBeVisible();
   await expect(outra.getByText('Para continuar com a ligação do e-mail')).toHaveCount(0);

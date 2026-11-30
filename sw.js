@@ -13,7 +13,7 @@
 const VERSAO = 2;
 const CACHE = `ponto-v${VERSAO}`;
 const ESPERA_NAVEGACAO_MS = 3000;
-const INICIO = ['./', 'index.html'];
+const INICIO = ['./', 'index.html', 'config.js'];
 
 self.addEventListener('install', (e) => {
   // Tolerante: se um pedido falhar, a instalação segue (o resto entra na cache ao ser usado).

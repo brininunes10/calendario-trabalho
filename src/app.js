@@ -2,7 +2,8 @@
 //
 // ?demo                → dados inventados, sem rede e sem configuração (base própria no aparelho)
 // ?hoje=AAAA-MM-DD     → fixa o dia de hoje (demonstração e capturas)
-// #config=<base64>     → {url, chave} do Supabase; guarda-se e sai logo da barra de endereço
+// #config=<base64>     → {url, chave} de outro projeto Supabase; guarda-se e sai logo da barra de endereço
+//                        (opcional: sem configuração guardada, usa-se o projeto do config.js)
 // #token_hash=…&type=email|recovery, #access_token=…&type=signup|recovery, #error=…
 //                      → ligações dos e-mails do Supabase (confirmar conta, recuperar a palavra-passe):
 //                        guardam-se neste separador, saem logo da barra de endereço e usam-se depois
@@ -18,6 +19,7 @@ import { mostrarNotas } from './ui/notas.js';
 import { mostrarDefinicoes } from './ui/definicoes.js';
 import { mostrarLigar, mostrarEntrar, mostrarNovaSenha, mostrarContinuarLigacao, mostrarOutraConta, mostrarPerderAlteracoes, configValida, erroDeRedeAuth, erroDeLigacao } from './ui/entrar.js';
 import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
+import { CONFIG_PADRAO } from '../config.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
 
 const CONFIG = 'ponto-config';
@@ -26,6 +28,7 @@ const DONO = 'ponto-dono'; // user_id de quem é a cópia local (as chaves locai
 const LIGACAO = 'ponto-ligacao'; // ligação de um e-mail à espera de ser usada (sessionStorage: só este separador)
 const NOVA_SENHA = 'ponto-nova-senha'; // user_id que abriu uma ligação de recuperação e ainda não mudou a palavra-passe
 const LIGACAO_VALIDADE_MS = 60 * 60 * 1000; // os tokens da ligação duram uma hora
+const LIGAR = 'ponto-ligar'; // sessionStorage: «Mudar ligação» pede o ecrã Ligar mesmo havendo projeto por omissão
 const BASE = 'ponto';
 const BASE_DEMO = 'ponto-demo';
 
@@ -299,15 +302,20 @@ async function arrancar() {
   } else {
     let erroConfig = erroFragmento;
     let proximaEntrada = null; // mensagem para o ecrã Entrar na volta seguinte
+    let ignorarPadrao = false; // «Mudar a ligação» no ecrã Entrar: pede o ecrã Ligar em vez do projeto por omissão
     let ignorarSessao = false; // a sessão guardada é de outra conta (outro separador) e a pessoa não a quis aqui
     for (;;) {
-      let config = configValida(lerJson(CONFIG));
+      // Configuração guardada no aparelho; senão a do config.js (a menos que a pessoa tenha pedido para mudar).
+      let forcarLigar = ignorarPadrao || sessionStorage.getItem(LIGAR) === '1';
+      let config = configValida(lerJson(CONFIG)) ?? (forcarLigar ? null : configValida(CONFIG_PADRAO));
       if (!config) {
         const aviso = ligacaoPendente()
           ? 'Para continuar com a ligação do e-mail, ligue primeiro este aparelho ao Supabase: abra a ligação de configuração ou escreva o endereço e a chave.'
           : '';
         config = await mostrarLigar(raiz, { erro: erroConfig, aviso });
         erroConfig = '';
+        ignorarPadrao = false;
+        sessionStorage.removeItem(LIGAR);
         guardarConfig(config);
       }
       try {
@@ -373,6 +381,7 @@ async function arrancar() {
         // "Mudar a ligação ao Supabase": a cópia local é do projeto antigo.
         localStorage.removeItem(CONFIG);
         localStorage.removeItem(SESSAO);
+        ignorarPadrao = true;
         await apagarBase(BASE).catch((erro) => console.error(erro)); // se falhar, o DONO apanha-a a seguir
         continue;
       }
@@ -485,7 +494,10 @@ async function terminarSessao({ mudarLigacao = false, aceitar = [] } = {}) {
       localStorage.removeItem(SESSAO);
       localStorage.removeItem(DONO);
       localStorage.removeItem(NOVA_SENHA);
-      if (mudarLigacao) localStorage.removeItem(CONFIG);
+      if (mudarLigacao) {
+        localStorage.removeItem(CONFIG);
+        try { sessionStorage.setItem(LIGAR, '1'); } catch { /* sem sessionStorage: usa o projeto por omissão */ }
+      }
     }
     location.replace(demo ? location.pathname : location.pathname + location.search);
     return null;
