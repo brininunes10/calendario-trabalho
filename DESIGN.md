@@ -1,6 +1,6 @@
-# DESIGN.md · Ponto
+# DESIGN.md · Calendário
 
-Decisões visuais do Ponto. Mandam sobre as skills de design. Origem: secção 11 do spec
+Decisões visuais do Calendário. Mandam sobre as skills de design. Origem: secção 11 do spec
 (`docs/superpowers/specs/2026-11-27-ponto-design.md`) e as capturas aprovadas `v2-iphone-b` (telemóvel) e `v2-desktop-a` (computador).
 Todo o texto visível é português de Portugal, neutro quanto ao género.
 
@@ -142,7 +142,7 @@ Modo escuro
 
 ## 9. Componentes
 
-- **Dia do mês**: cartão com número (16 px, peso 600) e, no computador, rótulo do tipo (11–12 px, peso 600). No telemóvel o rótulo vai na folha do dia e, por baixo do número, a letra do tipo (F, L, TL, Fer, Fa; 11 px, peso 600, na cor do texto do tipo, a 4 px do fundo do cartão). Trabalho e fim de semana não levam letra (a coluna diz Sáb/Dom). Assim o tipo nunca depende só da cor (WCAG 1.4.1). Ponto azul de 7 px no canto = tem nota.
+- **Dia do mês**: cartão com número (16 px, peso 600) e, no computador, rótulo do tipo (11–12 px, peso 600). No telemóvel o rótulo vai na folha do dia e, por baixo do número, a letra do tipo (F, L, TL, Fer, Fa; 11 px, peso 600, na cor do texto do tipo, a 4 px do fundo do cartão). Trabalho e fim de semana não levam letra (a coluna diz Sáb/Dom). Assim o tipo nunca depende só da cor (WCAG 1.4.1). Calendário azul de 7 px no canto = tem nota.
 - Ecrãs com menos de 360 px: intervalo de 3 px e os dias deixam de ser quadrados (44 px de altura, a largura que couber), para a grelha não passar da margem.
 - **Resumo do mês**: painel de vidro com três números (trabalhados, dias úteis, pagos no recibo), subsídio em euros e caixa de diferença em `--card-2`.
 - **Navegação**: telemóvel, barra de 4 separadores em vidro (Mês, Ano, Notas, Definições; ativo em `--accent` sobre branco 85%) fixa em baixo, com safe area; computador (≥ 900 px), barra lateral de 232 px à esquerda e painel de detalhe de 340 px à direita.
@@ -153,4 +153,4 @@ Modo escuro
 
 ## 10. iPhone e PWA
 
-`viewport-fit=cover`, `env(safe-area-inset-*)`, `100dvh`, `-webkit-tap-highlight-color: transparent`, `touch-action: manipulation` nos botões, `hover` só em `(hover:hover) and (pointer:fine)`, manifest e ícone "Ponto".
+`viewport-fit=cover`, `env(safe-area-inset-*)`, `100dvh`, `-webkit-tap-highlight-color: transparent`, `touch-action: manipulation` nos botões, `hover` só em `(hover:hover) and (pointer:fine)`, manifest e ícone "Calendário".

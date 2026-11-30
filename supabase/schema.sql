@@ -1,4 +1,4 @@
--- Ponto: esquema da base de dados (Supabase).
+-- Calendário: esquema da base de dados (Supabase).
 -- Colar tudo no SQL Editor e carregar em "Run". Pode correr-se outra vez sem perder dados.
 -- Não contém dados: só tabelas, regras de acesso (RLS) e triggers.
 --

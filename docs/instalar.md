@@ -1,6 +1,6 @@
-# Instalar o Ponto
+# Instalar o Calendário
 
-Este guia explica, passo a passo, como pôr o Ponto a funcionar com uma base de dados própria no Supabase.
+Este guia explica, passo a passo, como pôr o Calendário a funcionar com uma base de dados própria no Supabase.
 Só é preciso fazer isto uma vez. Demora cerca de 20 minutos.
 
 Nunca escreva neste repositório o endereço do projeto, a chave nem qualquer dado pessoal.
@@ -59,7 +59,7 @@ O envio de e-mails incluído no Supabase só chega aos membros da equipa do proj
 No Supabase, abra **Authentication** → **Emails** → **SMTP Settings**, ligue **Enable custom SMTP** e preencha:
 
 - **Sender email**: o endereço que aparece como remetente (tem de ser aceite pelo serviço escolhido);
-- **Sender name**: `Ponto`;
+- **Sender name**: `Calendário`;
 - **Host**, **Port**, **Username** e **Password**: dependem do serviço (ver abaixo).
 
 Guarde. Depois, em **Authentication** → **Rate Limits**, veja quantos e-mails por hora o projeto pode enviar e ajuste se for preciso.
@@ -114,7 +114,7 @@ As ligações destes modelos levam a pessoa à app (o **Site URL** do passo 3.2)
 Assunto:
 
 ```text
-Confirme a sua conta no Ponto
+Confirme a sua conta no Calendário
 ```
 
 Corpo:
@@ -122,7 +122,7 @@ Corpo:
 ```html
 <h2>Confirme a sua conta</h2>
 <p>Olá,</p>
-<p>Recebemos um pedido para criar uma conta no Ponto com este e-mail. Para a confirmar, abra a ligação:</p>
+<p>Recebemos um pedido para criar uma conta no Calendário com este e-mail. Para a confirmar, abra a ligação:</p>
 <p><a href="{{ .SiteURL }}#token_hash={{ .TokenHash }}&type=email">Confirmar a conta</a></p>
 <p>Se não foi a pessoa que fez o pedido, ignore este e-mail: a conta não fica ativa.</p>
 ```
@@ -132,7 +132,7 @@ Corpo:
 Assunto:
 
 ```text
-Mudar a palavra-passe do Ponto
+Mudar a palavra-passe do Calendário
 ```
 
 Corpo:
@@ -140,7 +140,7 @@ Corpo:
 ```html
 <h2>Mudar a palavra-passe</h2>
 <p>Olá,</p>
-<p>Recebemos um pedido para mudar a palavra-passe da conta do Ponto com este e-mail. Para escolher uma nova, abra a ligação:</p>
+<p>Recebemos um pedido para mudar a palavra-passe da conta do Calendário com este e-mail. Para escolher uma nova, abra a ligação:</p>
 <p><a href="{{ .SiteURL }}#token_hash={{ .TokenHash }}&type=recovery">Escolher uma palavra-passe nova</a></p>
 <p>A ligação só funciona uma vez e expira ao fim de algum tempo. Se não pediu a mudança, ignore este e-mail: a palavra-passe fica igual.</p>
 ```

@@ -33,7 +33,7 @@ test('meta viewport cobre o ecrã e não impede o zoom', async ({ page }) => {
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', 'manifest.webmanifest');
   await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('sizes', '180x180');
   const manifest = await (await page.request.get('/manifest.webmanifest')).json();
-  expect(manifest).toMatchObject({ name: 'Ponto', display: 'standalone', lang: 'pt-PT', theme_color: '#F7F9FC', background_color: '#F7F9FC' });
+  expect(manifest).toMatchObject({ name: 'Calendário', display: 'standalone', lang: 'pt-PT', theme_color: '#F7F9FC', background_color: '#F7F9FC' });
   for (const i of manifest.icons) expect((await page.request.get(i.src)).ok()).toBe(true);
 });
 
@@ -206,7 +206,7 @@ test('demonstração abre em novembro de 2026 com a navegação certa', async ({
   } else {
     await expect(lateral).toBeVisible();
     await expect(barra).toBeHidden();
-    await expect(lateral.getByText('Ponto')).toBeVisible();
+    await expect(lateral.getByText('Calendário')).toBeVisible();
   }
   // Fica claro que são dados de exemplo, no telemóvel e no computador.
   await expect(page.getByText('Dados de exemplo').filter({ visible: true })).toHaveCount(1);
