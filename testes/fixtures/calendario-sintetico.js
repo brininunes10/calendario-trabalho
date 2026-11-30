@@ -1,7 +1,7 @@
 // Calendário inventado (sem dados reais) para testar as regras 5.1 a 5.3.
 export const ctx = {
   anos: new Map([
-    [2026, { ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true }],
+    [2026, { ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, concelho: 'porto' }],
   ]),
   marcacoes: new Map([
     ['2026-03-10', 'ferias'],

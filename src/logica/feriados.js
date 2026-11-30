@@ -1,4 +1,5 @@
-import { somarDias } from './datas.js';
+import { somarDias, diaDaSemana } from './datas.js';
+import { concelho as concelhoPorId } from './concelhos.js';
 
 const dois = (n) => String(n).padStart(2, '0');
 
@@ -21,15 +22,23 @@ export function pascoa(ano) {
   return `${ano}-${dois(mes)}-${dois(dia)}`;
 }
 
+// Data ('AAAA-MM-DD') do feriado municipal de um concelho (concelhos.js) nesse ano.
+export function dataFeriadoMunicipal(c, ano) {
+  if (c.data) return `${ano}-${c.data}`;
+  if (c.pascoa != null) return somarDias(pascoa(ano), c.pascoa);
+  const inicio = `${ano}-${c.desde}`;
+  return somarDias(inicio, (c.semana - diaDaSemana(inicio) + 7) % 7);
+}
+
 // Mapa data -> nome. O Carnaval (Páscoa − 47) é tolerância e pode ser desligado.
-export function feriados(ano, { carnaval = true } = {}) {
+// concelho: id de concelhos.js; sem concelho (ou desconhecido) não há feriado municipal.
+export function feriados(ano, { carnaval = true, concelho = null } = {}) {
   const p = pascoa(ano);
   const fixos = [
     ['01-01', 'Ano Novo'],
     ['04-25', 'Dia da Liberdade'],
     ['05-01', 'Dia do Trabalhador'],
     ['06-10', 'Dia de Portugal'],
-    ['06-24', 'São João (Porto)'],
     ['08-15', 'Assunção de Nossa Senhora'],
     ['10-05', 'Implantação da República'],
     ['11-01', 'Todos os Santos'],
@@ -42,5 +51,11 @@ export function feriados(ano, { carnaval = true } = {}) {
   mapa.set(p, 'Páscoa');
   mapa.set(somarDias(p, 60), 'Corpo de Deus');
   if (carnaval) mapa.set(somarDias(p, -47), 'Carnaval');
+  const c = concelhoPorId(concelho);
+  if (c) {
+    const data = dataFeriadoMunicipal(c, ano);
+    // Se coincidir com um feriado nacional, fica o nome do nacional.
+    if (!mapa.has(data)) mapa.set(data, `${c.feriado} (${c.nome})`);
+  }
   return mapa;
 }

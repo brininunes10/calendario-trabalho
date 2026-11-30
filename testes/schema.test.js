@@ -238,6 +238,32 @@ test('tabelas editáveis: cada pessoa só mexe nas suas', async () => {
   });
 });
 
+test('anos: concelho opcional (texto), só para a própria pessoa', async () => {
+  await como(A, async () => {
+    await q(`insert into anos (ano, inicio, concelho) values (2027, '2027-01-01', 'porto')`);
+    await q(`insert into anos (ano, inicio) values (2028, '2028-01-01')`);
+    expect(await q(`select ano, concelho from anos where ano > 2026 order by ano`)).toEqual([
+      { ano: 2027, concelho: 'porto' }, { ano: 2028, concelho: null },
+    ]);
+    await q(`update anos set concelho = 'lisboa' where ano = 2028`);
+    expect(await q(`select concelho from anos where ano = 2028`)).toEqual([{ concelho: 'lisboa' }]);
+  });
+  await como(B, async () => expect(await q(`select * from anos where ano > 2026`)).toHaveLength(0));
+});
+
+test('base antiga, sem a coluna concelho: o esquema acrescenta-a sem perder linhas', async () => {
+  const velha = new PGlite();
+  await velha.exec(STUBS);
+  await velha.exec(`create table public.anos (
+    user_id uuid not null, ano int not null, inicio date not null, dias_ferias int not null default 22,
+    ferias_transitadas int not null default 0, valor_diario_cent int, carnaval bool not null default true,
+    atualizado_em timestamptz not null default now(), primary key (user_id, ano));
+    insert into public.anos (user_id, ano, inicio) values ('${A}', 2026, '2026-03-02');`);
+  await velha.exec(schema);
+  expect((await velha.query(`select ano, concelho from public.anos`)).rows).toEqual([{ ano: 2026, concelho: null }]);
+  await velha.close();
+});
+
 test('bucket anexos é privado e só se escreve e lê na própria pasta', async () => {
   expect(await q(`select id, public from storage.buckets where id = 'anexos'`)).toEqual([{ id: 'anexos', public: false }]);
   await como(A, async () => {

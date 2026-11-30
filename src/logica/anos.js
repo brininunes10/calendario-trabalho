@@ -1,5 +1,5 @@
 // Ano sem linha (spec 6): ao ser aberto pela primeira vez cria-se com início 1/1, 22 dias de férias,
-// valor diário e Carnaval copiados do ano anterior e transitadas = férias por gozar do ano anterior.
+// valor diário, Carnaval e concelho (feriado municipal) copiados do ano anterior e transitadas = férias por gozar do ano anterior.
 import { totaisAno } from './totais.js';
 
 // Hora da linha criada sozinha: a mais antiga possível, para perder contra qualquer linha
@@ -19,6 +19,7 @@ export function propostaAno(ano, ctx, hoje) {
     ferias_transitadas: Math.max(0, totaisAno(ano - 1, ctx, hoje).feriasPorGozar),
     valor_diario_cent: anterior.valor_diario_cent,
     carnaval: anterior.carnaval,
+    concelho: anterior.concelho ?? null,
   };
 }
 

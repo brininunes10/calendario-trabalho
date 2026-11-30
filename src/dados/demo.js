@@ -23,7 +23,7 @@ function dadosIniciais() {
     arquivada: false, anexos_ocultos: [], criada_em, criada_no_aparelho: criada_em, ...campos,
   });
   return {
-    anos: [{ user_id: QUEM, ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, atualizado_em: T0 }],
+    anos: [{ user_id: QUEM, ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, concelho: 'porto', atualizado_em: T0 }],
     dias: [
       dia('2026-03-10', 'ferias'), dia('2026-03-11', 'ferias'), dia('2026-03-12', 'ferias'),
       dia('2026-03-20', 'falta'),
