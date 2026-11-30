@@ -1,6 +1,9 @@
 // Exportar os meus dados: o conteúdo do ZIP a partir das linhas e dos ficheiros (dados inventados).
 import { test, expect } from 'vitest';
-import { montarExportacao, nomeSeguro, nomeZip, TABELAS_EXPORTADAS } from '../src/logica/exportar.js';
+import { unzipSync, strFromU8 } from 'fflate';
+import * as fflate from 'fflate';
+import { montarExportacao, nomeSeguro, nomeZip, nomeador, ordemAnexos, TABELAS_EXPORTADAS } from '../src/logica/exportar.js';
+import { zipEmFluxo } from '../src/logica/zip.js';
 
 const bytes = (t) => new TextEncoder().encode(t);
 const NOTA = '33333333-0000-4000-8000-000000000001';
@@ -54,18 +57,16 @@ test('nomes seguros: sem pastas nem caracteres proibidos, com acentos e extensã
 });
 
 test('ZIP: dados.json com todas as tabelas, anexos com nome original e os que faltam listados', () => {
-  const conteudos = new Map([['a1', bytes('um')], ['a2', bytes('dois')], ['a3', bytes('três')]]);
+  // Os anexos entram no ZIP um a um (pela ordem de criação), cada um com o seu nome único.
+  const nomear = nomeador();
+  const caminhos = new Map();
+  for (const a of [...tabelas().anexos].sort(ordemAnexos)) if (a.id !== 'a4') caminhos.set(a.id, nomear(a));
+  expect([...caminhos.values()]).toEqual(['anexos/Declaração médica.pdf', 'anexos/declaração Médica (2).pdf', 'anexos/_.._etc_passwd']);
   const falhas = new Map([['a4', 'sem rede']]);
-  const { nome, ficheiros } = montarExportacao({ ...base, tabelas: tabelas(), conteudos, falhas, pendentes: 0 });
+  const { nome, ficheiros } = montarExportacao({ ...base, tabelas: tabelas(), caminhos, falhas, pendentes: 0 });
   expect(nome).toBe('calendario-dados-2026-11-30.zip');
-  expect(Object.keys(ficheiros).sort()).toEqual([
-    'LEIA-ME.txt',
-    'anexos/Declaração médica.pdf',
-    'anexos/_.._etc_passwd',
-    'anexos/declaração Médica (2).pdf',
-    'dados.json',
-  ].sort());
-  expect(new TextDecoder().decode(ficheiros['anexos/Declaração médica.pdf'])).toBe('um');
+  // Só os textos: os anexos já foram para o ZIP.
+  expect(Object.keys(ficheiros).sort()).toEqual(['LEIA-ME.txt', 'dados.json']);
 
   const dados = JSON.parse(ficheiros['dados.json']);
   expect(dados).toMatchObject({ app: 'Calendário', versao_app: '1.0.0', exportado_em: base.exportadoEm, origem: 'servidor', email: 'alguem@exemplo.pt', alteracoes_por_enviar: 0 });
@@ -103,6 +104,36 @@ test('sem rede: o LEIA-ME diz que é a cópia do aparelho e conta as alteraçõe
   expect(leia).toContain('Sem rede: estes dados são a cópia deste aparelho e podem não ter tudo');
   expect(leia).toContain('Havia 2 alterações deste aparelho por enviar ao servidor.');
   expect(leia).not.toContain('Não foi possível obter');
+});
+
+test('nomeador sem nome: usa o início do id', () => {
+  expect(nomeador()({ id: 'abcdef12-3456', nome: '' })).toBe('anexos/anexo-abcdef12');
+});
+
+test('ZIP em fluxo: cada anexo vai para o ZIP antes de chegar o seguinte, e o resultado abre-se', async () => {
+  const grande = new Uint8Array(200000).map((_, i) => i % 251);
+  const partes = [];
+  const escrito = () => partes.reduce((s, p) => s + p.length, 0);
+  const vistos = [];
+  async function* entradas() {
+    yield { caminho: 'anexos/a.bin', dados: grande };
+    vistos.push(escrito());
+    yield { caminho: 'anexos/b.bin', dados: bytes('b') };
+    vistos.push(escrito());
+    yield { caminho: 'dados.json', dados: '{"ok":true}' };
+  }
+  const devolvidas = await zipEmFluxo(fflate, entradas(), partes);
+  expect(devolvidas).toBe(partes);
+  // Quando se pede o segundo anexo, o primeiro (200 KB, sem comprimir) já está escrito.
+  expect(vistos[0]).toBeGreaterThan(grande.length);
+  expect(vistos[1]).toBeGreaterThan(vistos[0]);
+  const total = new Uint8Array(escrito());
+  let i = 0;
+  for (const p of partes) { total.set(p, i); i += p.length; }
+  const zip = unzipSync(total);
+  expect(Object.keys(zip)).toEqual(['anexos/a.bin', 'anexos/b.bin', 'dados.json']);
+  expect(zip['anexos/a.bin']).toEqual(grande);
+  expect(strFromU8(zip['dados.json'])).toBe('{"ok":true}');
 });
 
 test('tabelas em falta contam como vazias', () => {

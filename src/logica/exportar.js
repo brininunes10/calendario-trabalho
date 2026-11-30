@@ -1,8 +1,8 @@
 // Exportar os meus dados (Definições → Conta): monta o conteúdo do ZIP a partir das linhas e dos
 // ficheiros já recolhidos. Puro: não lê a rede nem o aparelho, não cria o ZIP (isso é em ui/conta.js).
 //
-// Resultado: { nome, ficheiros } com ficheiros = { 'dados.json': texto, 'LEIA-ME.txt': texto,
-// 'anexos/<nome>': Uint8Array, … }.
+// Os anexos vão para o ZIP um a um (logica/zip.js), com o caminho dado por nomeador(), pela ordem
+// ordemAnexos. No fim, montarExportacao dá os textos: { nome, ficheiros: { 'dados.json', 'LEIA-ME.txt' } }.
 
 export const TABELAS_EXPORTADAS = ['anos', 'dias', 'recibos', 'licencas', 'pagamentos', 'notas', 'nota_versoes', 'anexos'];
 const EDITAVEIS = ['anos', 'dias', 'recibos', 'licencas', 'pagamentos'];
@@ -40,27 +40,26 @@ function nomeUnico(nome, usados) {
   return candidato;
 }
 
-const porOrdem = (a, b) => String(a.criado_em ?? a.criado_no_aparelho ?? '').localeCompare(String(b.criado_em ?? b.criado_no_aparelho ?? ''))
+export const ordemAnexos = (a, b) => String(a.criado_em ?? a.criado_no_aparelho ?? '').localeCompare(String(b.criado_em ?? b.criado_no_aparelho ?? ''))
   || String(a.id).localeCompare(String(b.id));
 
+// Caminho no ZIP de cada anexo que se conseguiu obter: anexos/<nome seguro>, sem repetir nomes.
+export function nomeador() {
+  const usados = new Set();
+  return (a) => `anexos/${nomeUnico(nomeSeguro(a.nome, `anexo-${String(a.id).slice(0, 8)}`), usados)}`;
+}
+
 // tabelas: { anos: [...], …, anexos: [...] } (com as linhas marcadas como apagadas).
-// conteudos: Map id do anexo → Uint8Array (os ficheiros que se conseguiram obter).
+// caminhos: Map id do anexo → caminho no ZIP (os ficheiros que se conseguiram obter e já lá estão).
 // falhas: Map id do anexo → motivo (texto) dos que não se conseguiram obter.
 // origem: 'servidor' (lido agora do servidor) ou 'aparelho' (cópia deste aparelho, sem rede).
-export function montarExportacao({ tabelas, conteudos = new Map(), falhas = new Map(), origem, exportadoEm, hoje, versao, email = null, pendentes = 0 }) {
-  const usados = new Set();
-  const anexos = [...(tabelas.anexos ?? [])].sort(porOrdem);
-  const ficheiros = {};
+export function montarExportacao({ tabelas, caminhos = new Map(), falhas = new Map(), origem, exportadoEm, hoje, versao, email = null, pendentes = 0 }) {
+  const anexos = [...(tabelas.anexos ?? [])].sort(ordemAnexos);
   const emFalta = [];
   const linhasAnexos = anexos.map((a) => {
-    const dados = conteudos.get(a.id);
-    if (!dados) {
-      emFalta.push({ id: a.id, nome: a.nome, caminho: a.caminho, motivo: falhas.get(a.id) ?? 'ficheiro não encontrado' });
-      return { ...a, ficheiro_no_zip: null };
-    }
-    const caminho = `anexos/${nomeUnico(nomeSeguro(a.nome, `anexo-${String(a.id).slice(0, 8)}`), usados)}`;
-    ficheiros[caminho] = dados;
-    return { ...a, ficheiro_no_zip: caminho };
+    const caminho = caminhos.get(a.id);
+    if (!caminho) emFalta.push({ id: a.id, nome: a.nome, caminho: a.caminho, motivo: falhas.get(a.id) ?? 'ficheiro não encontrado' });
+    return { ...a, ficheiro_no_zip: caminho ?? null };
   });
 
   const saida = {};
@@ -86,7 +85,6 @@ export function montarExportacao({ tabelas, conteudos = new Map(), falhas = new 
     ficheiros: {
       'LEIA-ME.txt': leiaMe({ origem, exportadoEm, versao, saida, emFalta, pendentes, nAnexos: anexos.length - emFalta.length }),
       'dados.json': `${JSON.stringify(dados, null, 2)}\n`,
-      ...ficheiros,
     },
   };
 }
