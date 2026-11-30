@@ -348,13 +348,14 @@ test.describe('sessão e ligação', () => {
     await irParaDefinicoes(page);
   }
 
-  test('Ligação mostra só o endereço; sem registo na app', async ({ page }) => {
+  test('Ligação mostra só o endereço; a conta tem secção própria', async ({ page }) => {
     await abrirComSessao(page);
     const lig = page.getByRole('region', { name: 'Ligação e sessão' });
     await expect(lig).toContainText(CONFIG.url);
     await expect(page.locator('body')).not.toContainText(CONFIG.chave);
-    await expect(lig).toContainText('painel do Supabase');
+    await expect(lig).not.toContainText('painel do Supabase');
     await expect(lig.getByRole('button', { name: 'Mudar ligação' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Conta' }).getByRole('button', { name: 'Mudar palavra-passe' })).toBeVisible();
   });
 
   test('Terminar sessão sem alterações por enviar: apaga a cópia local e volta a Entrar', async ({ page }) => {

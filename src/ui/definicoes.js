@@ -1,5 +1,5 @@
 // Definições (spec 9 e 10): por ano (início, férias, transitadas, valor diário, Carnaval), Licenças,
-// Pagamentos à parte, Importar Excel e Ligação e sessão.
+// Pagamentos à parte, Importar Excel, Conta (spec 7.1) e Ligação e sessão.
 
 import { estado, garantirAno } from '../app.js';
 import { configAno } from '../logica/dias.js';
@@ -11,6 +11,7 @@ import { abrirFolha, retrato } from './folha.js';
 import { abrirAnexo } from './nota.js';
 import { reduzirImagem, nomeReduzido, opAnexo, ACCEPT } from './imagem.js';
 import { esc } from './util.js';
+import { camposSenhaNova, ligarOlho, validarSenhaNova, mensagemNovaSenha } from './entrar.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
 // o worker carrega o SheetJS da CDN. carregarMs: tempo máximo até o SheetJS chegar; limiteMs: tempo
@@ -65,6 +66,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
       </div>
       <div class="def-col">
         <section class="def-bloco vidro def-importar" aria-labelledby="def-imp-titulo"></section>
+        ${estado.demo ? '' : '<section class="def-bloco vidro def-conta" aria-labelledby="def-conta-titulo"></section>'}
         <section class="def-bloco vidro def-ligacao" aria-labelledby="def-lig-titulo"></section>
       </div>
     </div>
@@ -100,6 +102,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido } = {}) {
     if (b) abrirPagamento(b.dataset.pagamento);
   });
   montarImportar(raiz.querySelector('.def-importar'));
+  if (!estado.demo) montarConta(raiz.querySelector('.def-conta'));
   montarLigacao(raiz.querySelector('.def-ligacao'));
 
   // Redesenha quando os dados mudam (gravar, sincronizar); pára quando o ecrã sai.
@@ -703,6 +706,99 @@ function montarImportar(caixa) {
 }
 
 // ---------------------------------------------------------------------------
+// Conta: e-mail da sessão e mudar a palavra-passe (precisa de rede)
+// ---------------------------------------------------------------------------
+
+function montarConta(caixa) {
+  caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-conta-titulo">Conta</h2></div>
+    <dl class="def-dados"><div><dt>E-mail</dt><dd class="def-email">—</dd></div></dl>
+    <p class="def-explica def-sem-rede" hidden>Sem rede. Para mudar a palavra-passe, é preciso ligação.</p>
+    <p class="def-estado def-conta-estado" role="status"></p>
+    <button type="button" class="botao-sec mudar-senha" aria-expanded="false" aria-controls="def-senha-form">Mudar palavra-passe</button>
+    <form class="def-senha-form" id="def-senha-form" novalidate hidden>
+      <p class="alerta" role="alert"></p>
+      <input class="so-gestor" type="email" name="username" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
+      ${camposSenhaNova('def-senha', 'Nova palavra-passe')}
+      <div class="def-sim-nao">
+        <button type="submit" class="botao guardar-senha" aria-label="Guardar palavra-passe">Guardar</button>
+        <button type="button" class="botao-sec cancelar-senha">Cancelar</button>
+      </div>
+    </form>`;
+  const botao = caixa.querySelector('.mudar-senha');
+  const form = caixa.querySelector('form');
+  const alerta = form.querySelector('.alerta');
+  const estadoTexto = caixa.querySelector('.def-conta-estado');
+  const semRedeTexto = caixa.querySelector('.def-sem-rede');
+  const nova = form.querySelector('#def-senha-nova');
+  const conf = form.querySelector('#def-senha-confirmar');
+  const guardar = form.querySelector('.guardar-senha');
+  const auth = estado.remoto?.cliente?.auth;
+  ligarOlho(form);
+
+  auth?.getSession?.().then(({ data }) => {
+    const email = data?.session?.user?.email;
+    if (!email || !caixa.isConnected) return;
+    caixa.querySelector('.def-email').textContent = email;
+    form.username.value = email;
+  }).catch(() => {});
+
+  function fechar({ focar = false } = {}) {
+    form.hidden = true;
+    form.reset();
+    alerta.textContent = '';
+    for (const i of form.querySelectorAll('input[autocomplete="new-password"]')) i.type = 'password';
+    form.querySelector('.olho')?.setAttribute('aria-pressed', 'false');
+    botao.hidden = false;
+    botao.setAttribute('aria-expanded', 'false');
+    if (focar) botao.focus();
+  }
+
+  // Sem rede não se pode mudar: o botão fica desativado e diz porquê.
+  const atualizarRede = () => {
+    if (!caixa.isConnected) {
+      removeEventListener('online', atualizarRede);
+      removeEventListener('offline', atualizarRede);
+      return;
+    }
+    const sem = navigator.onLine === false;
+    semRedeTexto.hidden = !sem;
+    botao.disabled = sem;
+    if (sem && !form.hidden && guardar.getAttribute('aria-busy') !== 'true') fechar();
+  };
+  addEventListener('online', atualizarRede);
+  addEventListener('offline', atualizarRede);
+  atualizarRede();
+
+  botao.addEventListener('click', () => {
+    estadoTexto.textContent = '';
+    form.hidden = false;
+    botao.hidden = true;
+    botao.setAttribute('aria-expanded', 'true');
+    nova.focus();
+  });
+  form.querySelector('.cancelar-senha').addEventListener('click', () => fechar({ focar: true }));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (guardar.getAttribute('aria-busy') === 'true') return;
+    const v = validarSenhaNova(nova, conf);
+    if (v.erro) { alerta.textContent = v.erro; v.campo.focus(); return; }
+    alerta.textContent = '';
+    const botoes = [...form.querySelectorAll('.def-sim-nao button')];
+    ocupar(botoes, true);
+    const { error } = await (auth ? auth.updateUser({ password: v.senha }) : Promise.reject(new Error('sem sessão')))
+      .catch((erro) => ({ error: erro }));
+    ocupar(botoes, false);
+    if (error) {
+      alerta.textContent = mensagemNovaSenha(error);
+      nova.select();
+      return;
+    }
+    fechar({ focar: true });
+    estadoTexto.textContent = 'Palavra-passe alterada.';
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Ligação e sessão
 // ---------------------------------------------------------------------------
 
@@ -723,9 +819,7 @@ function montarLigacao(caixa) {
   caixa.innerHTML = `<div class="def-cabeca"><h2 id="def-lig-titulo">Ligação e sessão</h2></div>
     <dl class="def-dados">
       <div><dt>Projeto Supabase</dt><dd class="def-endereco"></dd></div>
-      <div class="def-conta" hidden><dt>Conta</dt><dd></dd></div>
     </dl>
-    <p class="def-explica">A conta é criada no painel do Supabase; a app não tem registo. A palavra-passe também se muda lá, em Authentication › Users.</p>
     <p class="alerta" role="alert"></p>
     <div class="def-sim-nao def-confirmar-saida" hidden>
       <button type="button" class="botao-sec perigo sim"></button>
@@ -736,13 +830,6 @@ function montarLigacao(caixa) {
       <button type="button" class="botao-sec mudar">Mudar ligação</button>
     </div>`;
   caixa.querySelector('.def-endereco').textContent = estado.endereco() ?? '—';
-  estado.remoto?.cliente?.auth?.getSession?.().then(({ data }) => {
-    const email = data?.session?.user?.email;
-    if (!email || !caixa.isConnected) return;
-    const conta = caixa.querySelector('.def-conta');
-    conta.querySelector('dd').textContent = email;
-    conta.hidden = false;
-  }).catch(() => {});
 
   const alerta = caixa.querySelector('.alerta');
   const confirmar = caixa.querySelector('.def-confirmar-saida');
