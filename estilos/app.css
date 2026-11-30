@@ -137,7 +137,8 @@ button, .separadores a, .lateral a, summary {
     backdrop-filter: var(--vidro);
     border: 1px solid var(--glass-edge);
   }
-  .lateral .marca { font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0 10px 22px; }
+  .lateral .marca { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0 10px 22px; }
+  .lateral .marca-icone { width: 32px; height: 32px; border-radius: 8px; flex: none; }
   .lateral .marca small { display: block; font-size: 13px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
   .lateral a {
     display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px;
