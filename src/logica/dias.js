@@ -32,9 +32,10 @@ export function tipoEfetivo(data, ctx) {
   const naLicenca = util && (ctx.licencas || []).some((l) => data >= l.inicio && data <= l.fim);
   const feriado = feriadosDe(ano, cfg.carnaval, cfg.concelho).get(data) ?? null;
   const marcacao = ctx.marcacoes.get(data);
-  const r = (tipo, marcado) => ({ tipo, naLicenca, feriado, marcado });
+  const r = (tipo, marcado) => ({ tipo, naLicenca, feriado, marcado, meio: false });
 
-  if (marcacao) return r(marcacao, true);
+  // Meio dia: só férias e faltas marcadas à mão; o resto do dia é trabalho.
+  if (marcacao) return { ...r(marcacao, true), meio: (marcacao === 'ferias' || marcacao === 'falta') && !!ctx.meios?.has(data) };
   if (data < cfg.inicio) return r('fora', false);
   if (naLicenca) return r('licenca', false);
   if (feriado) return r('feriado', false);

@@ -11,6 +11,9 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 // Aparência e nome de cada tipo efetivo. O feriado diz o nome do feriado.
 // letra: marca curta da DESIGN.md, por baixo do número na grelha do telemóvel (o tipo nunca vai só pela cor).
 export function aparencia(e) {
+  // Meio dia de férias ou de falta: meia célula na cor do tipo; a letra leva «½».
+  if (e.meio && e.tipo === 'ferias') return { classe: 'fer meio', nome: 'Meio dia de férias', rotulo: '½ Férias', letra: '½F' };
+  if (e.meio && e.tipo === 'falta') return { classe: 'fa meio', nome: 'Meio dia de falta', rotulo: '½ Falta', letra: '½Fa' };
   if (e.tipo === 'trabalho' && e.naLicenca) return { classe: 'tl', nome: 'Trabalho na licença', rotulo: 'Trabalho na licença', letra: 'TL' };
   switch (e.tipo) {
     case 'trabalho': return { classe: 'trabalho', nome: 'Trabalho', rotulo: '', letra: '' };

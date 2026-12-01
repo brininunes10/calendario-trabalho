@@ -189,6 +189,7 @@ export async function ctxDe(local) {
   return {
     anos: new Map(anos.map((a) => [a.ano, a])),
     marcacoes: new Map(dias.map((d) => [d.data, d.tipo])),
+    meios: new Set(dias.filter((d) => d.meio).map((d) => d.data)), // meio dia de férias ou de falta
     licencas,
     recibos: new Map(recibos.map((r) => [`${r.ano}-${String(r.mes).padStart(2, '0')}`, { dias_pagos: r.dias_pagos, valor_cent: r.valor_cent ?? null }])),
     pagamentos,

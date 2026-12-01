@@ -739,7 +739,7 @@ function montarImportar(caixa) {
             });
           }
           for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {
-            ops.push({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo } });
+            ops.push({ tabela: 'dias', tipo: 'upsert', linha: { data, tipo, meio: false } });
             n++;
           }
         }

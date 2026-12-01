@@ -29,6 +29,8 @@
 .c.hol { background: var(--hol-bg); box-shadow: none; }
 .c.we { background: var(--we-bg); box-shadow: none; }
 .c.fa { background: repeating-linear-gradient(135deg, var(--fa-risca) 0 2px, transparent 2px 4px), var(--fa-bg); box-shadow: none; }
+.c.fer.meio { background: linear-gradient(135deg, var(--fer-bg) 50%, var(--card) 50%); }
+.c.fa.meio { background: linear-gradient(135deg, transparent 50%, var(--card) 50%), repeating-linear-gradient(135deg, var(--fa-risca) 0 2px, transparent 2px 4px), var(--fa-bg); }
 .c.tl { background: repeating-linear-gradient(135deg, var(--tl-risca) 0 2px, var(--card) 2px 4px); }
 .c.fora { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
 

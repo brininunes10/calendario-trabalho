@@ -37,7 +37,8 @@ export function diasParaAplicar(inicio, fim, tipo, ctx) {
     if (d < configAno(Number(d.slice(0, 4)), ctx).inicio) return false;
     return !tipoEfetivo(d, ctx).feriado;
   });
-  const gravar = uteis.filter((d) => tipoEfetivo(d, ctx).tipo !== tipo);
+  // Um meio dia do mesmo tipo passa a dia inteiro.
+  const gravar = uteis.filter((d) => { const e = tipoEfetivo(d, ctx); return e.tipo !== tipo || e.meio; });
   return { uteis, gravar };
 }
 
@@ -49,6 +50,7 @@ export function abrirDia(data) {
     <div class="tipos" role="group" aria-label="Tipo do dia">
       ${TIPOS.map(([t, nome, classe]) => `<button type="button" class="tipo ${classe}" data-tipo="${t}" aria-pressed="false">${nome}</button>`).join('')}
     </div>
+    <label class="caixa meio-dia" hidden><input type="checkbox" name="meio"> Só meio dia <span class="ajuda">(o resto do dia é trabalho e conta para o subsídio)</span></label>
     <div class="repor-linha"><button type="button" class="ligacao repor">Repor</button><span class="repor-ajuda"></span></div>
     <section class="aplicar" aria-labelledby="aplicar-titulo">
       <h3 id="aplicar-titulo">Aplicar até…</h3>
@@ -73,6 +75,9 @@ export function abrirDia(data) {
   const aplicarEstado = corpo.querySelector('.aplicar-estado');
   const ate = corpo.querySelector('input[name="ate"]');
   const escolhido = () => corpo.querySelector('.tipo[aria-pressed="true"]')?.dataset.tipo ?? null;
+  const meioLinha = corpo.querySelector('.meio-dia');
+  const meio = meioLinha.querySelector('input');
+  const PODE_MEIO = new Set(['ferias', 'falta']);
   let marcado = false;
 
   // Redesenho agrupado (várias mudanças seguidas = um desenho) e sem desenhos atrasados por cima de novos.
@@ -96,6 +101,9 @@ export function abrirDia(data) {
     if (e.feriado && e.tipo !== 'feriado') estadoTxt.textContent += ` Feriado: ${e.feriado}.`;
     for (const b of corpo.querySelectorAll('.tipo')) b.setAttribute('aria-pressed', String(b.dataset.tipo === e.tipo));
     reporLinha.hidden = !e.marcado;
+    // Meio dia: só para férias e faltas marcadas neste dia.
+    meioLinha.hidden = !(e.marcado && PODE_MEIO.has(e.tipo));
+    meio.checked = e.meio;
     corpo.querySelector('.repor-ajuda').textContent = `Fica outra vez como ${aparencia(semMarca).nome}.`;
     ajuda.textContent = NOME[e.tipo]
       ? `Marca ${NOME[e.tipo]} em todos os dias úteis, deste dia até à data escolhida. Fins de semana e feriados ficam como estão.`
@@ -125,7 +133,13 @@ export function abrirDia(data) {
     const b = ev.target.closest('.tipo');
     if (!b) return;
     for (const x of corpo.querySelectorAll('.tipo')) x.setAttribute('aria-pressed', String(x === b));
-    await gravar([{ tabela: 'dias', tipo: 'upsert', linha: { data, tipo: b.dataset.tipo } }]);
+    await gravar([{ tabela: 'dias', tipo: 'upsert', linha: { data, tipo: b.dataset.tipo, meio: false } }]);
+  });
+
+  meio.addEventListener('change', async () => {
+    const tipo = escolhido();
+    if (!PODE_MEIO.has(tipo)) return;
+    await gravar([{ tabela: 'dias', tipo: 'upsert', linha: { data, tipo, meio: meio.checked } }]);
   });
 
   repor.addEventListener('click', async () => {
@@ -147,7 +161,7 @@ export function abrirDia(data) {
     if (fim <= data) return erro(`Escolha uma data depois de ${diaEMes(data)}.`);
     if (fim > somarDias(data, MAX_DIAS)) return erro('Escolha uma data até um ano depois deste dia.');
     const { gravar: mudar } = diasParaAplicar(data, fim, tipo, await ctxComProposta(Number(data.slice(0, 4)), Number(fim.slice(0, 4))));
-    if (!(await gravar(mudar.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo } }))))) {
+    if (!(await gravar(mudar.map((d) => ({ tabela: 'dias', tipo: 'upsert', linha: { data: d, tipo, meio: false } }))))) {
       return erro(ERRO_GRAVAR);
     }
     // Conta só os dias que mudaram (os que já tinham o tipo ficam como estavam).

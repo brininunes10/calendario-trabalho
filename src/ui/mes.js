@@ -6,7 +6,7 @@ import { diasDoMes, diaDaSemana } from '../logica/datas.js';
 import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisMes, totaisAno, comparacaoRecibo, pagamentosDoMes } from '../logica/totais.js';
 import { comProposta } from '../logica/anos.js';
-import { euros, nomeMes, nomeDia, diaEMes } from '../logica/formato.js';
+import { euros, nomeMes, nomeDia, diaEMes, numeroDias } from '../logica/formato.js';
 import { abrirDia } from './dia.js';
 import { abrirRecibo } from './recibo.js';
 import { esc, aparencia, lerNotas, cartaoNota, linhaLicenca, linhaBanco } from './util.js';
@@ -35,7 +35,7 @@ export function mostrarMes(el, { ano, mes }) {
       <div class="grelha" data-mes="${chave}" data-pronta="não" aria-label="Dias de ${nomeMes(mes)}" role="group"></div>
       <ul class="legenda" aria-label="Legenda">
         <li><i class="trabalho"></i>Trabalho</li><li><i class="fer">F</i>Férias</li><li><i class="lic">L</i>Licença</li>
-        <li><i class="tl">TL</i>Trabalho na licença</li><li><i class="hol">Fer</i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa">Fa</i>Falta</li>
+        <li><i class="tl">TL</i>Trabalho na licença</li><li><i class="hol">Fer</i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa">Fa</i>Falta</li><li><i class="fer meio">½</i>Meio dia</li>
       </ul>
     </div>
     <div class="mes-lado">
@@ -214,7 +214,7 @@ function desenharAno(caixa, ano, ctx, hoje, banco) {
   caixa.innerHTML = `<h2>${ano}</h2>
     <div class="numeros">
       <div class="numero"><b>${t.trabalhados}</b><span>dias trabalhados</span></div>
-      <div class="numero"><b>${t.feriasPorGozar}</b><span>férias por gozar</span></div>
+      <div class="numero"><b>${numeroDias(t.feriasPorGozar)}</b><span>férias por gozar</span></div>
       <div class="numero"><b>${t.licenca}</b><span>dias de licença</span></div>
     </div>
     <div class="subsidio"><span>Subsídio no ano</span><b>${euros(t.subsidioCent)}</b></div>
