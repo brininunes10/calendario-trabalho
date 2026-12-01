@@ -39,6 +39,14 @@
   transition: transform var(--t-toque) var(--ease-out);
 }
 .dia:active { transform: scale(.96); }
+/* Mudou de tipo (gravar ou sincronizar): um toque de escala e a cor nova a aparecer, 200 ms. */
+.dia.mudou { animation: dia-mudou 200ms var(--ease-out); }
+@keyframes dia-mudou { from { transform: scale(.9); opacity: .55; } }
+/* Mudar de mês: a grelha nova entra 12 px do lado da seta, 180 ms. */
+.grelha[data-entrada="seguinte"] { animation: mes-seguinte 180ms var(--ease-out); }
+.grelha[data-entrada="anterior"] { animation: mes-anterior 180ms var(--ease-out); }
+@keyframes mes-seguinte { from { transform: translateX(12px); opacity: 0; } }
+@keyframes mes-anterior { from { transform: translateX(-12px); opacity: 0; } }
 .dia .rotulo { display: none; }
 /* Telemóvel: a letra do tipo por baixo do número (F, L, TL, Fer, Fa), na cor do tipo. */
 .dia .marca {
@@ -231,6 +239,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dia:active, .nota:active, .tipo:active, .botao-sec:active { transform: none; }
+  .dia.mudou, .grelha[data-entrada] { animation: none; }
 }
 
 @media (prefers-reduced-transparency: reduce) {

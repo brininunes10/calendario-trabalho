@@ -14,6 +14,8 @@ import { esc, aparencia, lerNotas, cartaoNota, linhaLicenca } from './util.js';
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 let focarDia = null; // número do dia a focar no próximo desenho da grelha (teclas ← →)
+const MUDOU_MS = 200; // a duração de .dia.mudou em estilos/mes.css
+let entrada = 0; // -1 ou 1: o mês novo entra do lado da seta (só no primeiro desenho)
 const dias = (n) => (Math.abs(n) === 1 ? `${n} dia` : `${n} dias`);
 const LIMITE_NOTAS = 8; // no Mês, as mais recentes; as outras no ecrã Notas
 
@@ -48,6 +50,7 @@ export function mostrarMes(el, { ano, mes }) {
   for (const b of el.querySelectorAll('[data-passo]')) {
     b.addEventListener('click', () => {
       const i = ano * 12 + (mes - 1) + Number(b.dataset.passo);
+      entrada = Number(b.dataset.passo);
       irPara('mes', { ano: Math.floor(i / 12), mes: (i % 12) + 1 });
     });
   }
@@ -66,6 +69,8 @@ export function mostrarMes(el, { ano, mes }) {
     queueMicrotask(() => { agendado = false; desenhar(); });
   };
   const raiz = el.querySelector('.mes');
+  let lado = entrada; // lido uma vez: os redesenhos seguintes não animam
+  entrada = 0;
   const parar = estado.sync.aoMudar(agendar);
   estado.leitura?.then(agendar);
 
@@ -76,7 +81,14 @@ export function mostrarMes(el, { ano, mes }) {
     if (minha !== vez || !el.contains(raiz)) return;
     // Ano sem linha: os valores propostos, como nas Definições (não se grava nada).
     const ctx = comProposta(ano, lido, hoje);
-    desenharGrelha(raiz.querySelector('.grelha'), ano, mes, ctx, notas, hoje);
+    const grelha = raiz.querySelector('.grelha');
+    desenharGrelha(grelha, ano, mes, ctx, notas, hoje);
+    if (lado) {
+      // O mês novo entra do lado da seta (estilos/mes.css, .grelha[data-entrada]).
+      grelha.dataset.entrada = lado > 0 ? 'seguinte' : 'anterior';
+      grelha.addEventListener('animationend', () => delete grelha.dataset.entrada, { once: true });
+      lado = 0;
+    }
     desenharResumo(raiz.querySelector('.resumo'), ano, mes, ctx, hoje);
     // Na lista do mês, por ordem do calendário.
     desenharNotas(raiz.querySelector('.notas-mes'), notas, chave, mes);
@@ -108,7 +120,21 @@ function desenharGrelha(grelha, ano, mes, ctx, notas, hoje) {
   // O dia com foco continua com foco depois de redesenhar; depois de ← → com foco num dia, o mesmo número.
   let focado = grelha.contains(document.activeElement) ? document.activeElement.dataset.data : null;
   if (focarDia) { focado = lista[Math.min(focarDia, lista.length) - 1]; focarDia = null; }
+  // Os dias que mudaram de tipo desde o último desenho deste mês (gravar, sincronizar) assinalam a mudança
+  // (.mudou, 200 ms). Um redesenho a meio (a sincronização logo a seguir) continua a animação onde ia.
+  const antes = new Map([...grelha.querySelectorAll('[data-data]')].map((b) => [b.dataset.data, b.className.replace(/\s*mudou\b/, '')]));
+  const agora = performance.now();
+  const mudados = (grelha.mudados ??= new Map());
   grelha.innerHTML = html;
+  for (const b of grelha.querySelectorAll('[data-data]')) {
+    const c = antes.get(b.dataset.data);
+    if (c !== undefined && c !== b.className) mudados.set(b.dataset.data, agora);
+    const desde = agora - (mudados.get(b.dataset.data) ?? -Infinity);
+    if (desde < MUDOU_MS) {
+      b.classList.add('mudou');
+      if (desde > 0) b.style.animationDelay = `-${Math.round(desde)}ms`;
+    } else mudados.delete(b.dataset.data);
+  }
   if (focado) grelha.querySelector(`[data-data="${focado}"]`)?.focus({ preventScroll: true });
   grelha.dataset.pronta = estado.lido ? 'sim' : 'não';
 }
