@@ -152,6 +152,7 @@ Modo escuro
 - Ecrãs com menos de 360 px: intervalo de 3 px e os dias deixam de ser quadrados (44 px de altura, a largura que couber), para a grelha não passar da margem.
 - **Resumo do mês**: painel de vidro com três números (trabalhados, dias úteis, pagos no recibo), subsídio em euros e caixa de diferença em `--card-2`.
 - **Navegação**: telemóvel, barra de 4 separadores em vidro (Mês, Ano, Notas, Definições; ativo em `--accent` sobre branco 85%) fixa em baixo, com safe area; computador (≥ 900 px), barra lateral de 232 px à esquerda e painel de detalhe de 340 px à direita.
+- **Meio dia** (férias ou falta): a metade de cima, cortada na diagonal (135°), na cor do tipo e a outra metade em `--card` com contorno `--line`; a letra leva «½» (½F, ½Fa) e o nome é "Meio dia de férias/falta". Na legenda, "½ Meio dia".
 - **Legenda**: no telemóvel, etiqueta de 22 × 18 px (raio 5 px) na cor do tipo com a mesma letra dos dias, seguida do nome ("F Férias"); no computador, quadradinho de 12 px com o nome. Contorno `--line` (também no escuro).
 - **Notas do mês**: no máximo 8 cartões (os mais recentes, por ordem do calendário) e, se houver mais, o botão "Ver as N notas de …" que abre Notas com esse mês. O texto do cartão mostra até 3 linhas (com as quebras de linha); o texto completo está no editor.
 - **Folhas com formulário**: com alterações por guardar, Esc, tocar fora, arrastar ou o botão Fechar mostram "Descartar as alterações?" por baixo do título, com [Descartar] e [Continuar a editar] (o foco vai para Continuar).

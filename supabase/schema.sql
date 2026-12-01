@@ -76,6 +76,9 @@ alter table public.pagamentos add column if not exists apagado bool not null def
 -- Sem concelho (null) não se conta feriado municipal.
 alter table public.anos add column if not exists concelho text;
 
+-- Meio dia de férias ou de falta: o resto do dia é trabalho (conta para o subsídio).
+alter table public.dias add column if not exists meio bool not null default false;
+
 -- Horário normal do ano (banco de horas a partir das notas). Sem horário (null), não se conta.
 alter table public.anos add column if not exists hora_entrada time;
 alter table public.anos add column if not exists hora_saida time;

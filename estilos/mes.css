@@ -68,6 +68,13 @@
   color: var(--fa-ink);
 }
 .dia.fa { --borda: 0 0 #0000; }
+/* Meio dia de férias ou de falta: a metade de cima, na diagonal, na cor do tipo; a outra é trabalho. */
+.dia.meio { --borda: inset 0 0 0 1px var(--line); }
+.dia.fer.meio, .legenda .fer.meio { background: linear-gradient(135deg, var(--fer-bg) 50%, var(--card) 50%); }
+.dia.fa.meio, .legenda .fa.meio {
+  background: linear-gradient(135deg, transparent 50%, var(--card) 50%),
+    repeating-linear-gradient(135deg, var(--fa-risca) 0 4px, transparent 4px 8px), var(--fa-bg);
+}
 .dia.tl, .legenda .tl {
   background: repeating-linear-gradient(135deg, var(--tl-risca) 0 4px, var(--card) 4px 8px);
   color: var(--ink);
@@ -181,6 +188,10 @@
 .tipo[aria-pressed="true"]::before { content: "✓" / ""; position: absolute; top: 2px; left: 6px; font-size: 11px; color: var(--accent); }
 
 .repor-linha { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+/* "Só meio dia" (férias e faltas): por baixo dos tipos. */
+.meio-dia { margin-top: 8px; flex-wrap: wrap; column-gap: 10px; row-gap: 0; }
+.meio-dia[hidden] { display: none; }
+.meio-dia .ajuda { flex-basis: 100%; padding-left: 30px; font-size: 13px; color: var(--ink-2); }
 .repor-ajuda { font-size: 13px; color: var(--ink-2); }
 
 .aplicar, .dia-notas { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }

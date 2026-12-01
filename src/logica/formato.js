@@ -4,6 +4,8 @@ const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 const moeda = new Intl.NumberFormat('pt-PT', { style: 'currency', currency: 'EUR' });
 
 export const euros = (cent) => moeda.format(cent / 100);
+// Número de dias, com meio dia à portuguesa: 14 → '14', 14.5 → '14,5'.
+export const numeroDias = (n) => (Number.isInteger(n) ? String(n) : n.toLocaleString('pt-PT', { maximumFractionDigits: 1 }));
 export const nomeMes = (mes) => MESES[mes - 1];
 export const nomeDia = (i) => DIAS[i];
 

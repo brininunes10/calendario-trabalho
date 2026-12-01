@@ -27,3 +27,14 @@ test('esperadoCent e pagoCent', () => {
   expect(comparacaoRecibo(tm, { dias_pagos: 22, valor_cent: 13000 }, 600)).toMatchObject({ esperadoCent: 18 * 600, pagoCent: 13000, diferencaDias: 4 });
   expect(comparacaoRecibo(tm, { dias_pagos: 18, valor_cent: null }, 600)).toMatchObject({ esperadoCent: 10800, pagoCent: 10800 });
 });
+
+test('meio dia de férias e de falta: o dia conta como trabalhado (com subsídio) e meio dia do tipo', () => {
+  const c = { ...ctx, meios: new Set(['2026-03-10', '2026-03-20']) };
+  expect(totaisMes(2026, 3, c, '2026-11-27')).toMatchObject({ trabalhados: 20, ferias: 2.5, faltas: 0.5, subsidioCent: 12000 });
+  expect(totaisAno(2026, c, '2026-11-27')).toMatchObject({ feriasGozadas: 2.5, feriasPorGozar: 14.5 });
+});
+
+test('meio dia só vale para férias e faltas marcadas', () => {
+  const c = { ...ctx, meios: new Set(['2026-03-02', '2026-03-03']) }; // dias de trabalho, sem marcação
+  expect(totaisMes(2026, 3, c, '2026-11-27')).toMatchObject({ trabalhados: 18, ferias: 3, faltas: 1 });
+});

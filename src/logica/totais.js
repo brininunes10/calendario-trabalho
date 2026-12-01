@@ -10,13 +10,16 @@ export function totaisMes(ano, mes, ctx, hoje) {
     const e = tipoEfetivo(data, ctx);
     // Úteis do calendário: seg–sex, sem feriados calculados, desde o início (ignora marcações).
     if (data >= cfg.inicio && diaDaSemana(data) < 5 && !e.feriado) t.uteisCalendario++;
-    if (e.tipo === 'trabalho') {
+    // Meio dia de férias ou de falta: o dia conta como trabalhado (com subsídio) e meio dia do tipo.
+    if (e.tipo === 'trabalho' || e.meio) {
       t.trabalhados++;
       if (data <= hoje) t.trabalhadosAteHoje++;
       if (e.naLicenca) t.trabalhadosNaLicenca++;
-    } else if (e.tipo === 'ferias') t.ferias++;
+    }
+    const parte = e.meio ? 0.5 : 1;
+    if (e.tipo === 'ferias') t.ferias += parte;
     else if (e.tipo === 'licenca') t.licenca++;
-    else if (e.tipo === 'falta') t.faltas++;
+    else if (e.tipo === 'falta') t.faltas += parte;
   }
   t.subsidioCent = t.trabalhados * cfg.valor_diario_cent;
   return t;
@@ -32,8 +35,10 @@ export function totaisAno(ano, ctx, hoje) {
   let feriasMarcadas = 0;
   for (let m = 1; m <= 12; m++) {
     for (const data of diasDoMes(ano, m)) {
-      if (tipoEfetivo(data, ctx).tipo !== 'ferias') continue;
-      if (data <= hoje) feriasGozadas++; else feriasMarcadas++;
+      const e = tipoEfetivo(data, ctx);
+      if (e.tipo !== 'ferias') continue;
+      const parte = e.meio ? 0.5 : 1;
+      if (data <= hoje) feriasGozadas += parte; else feriasMarcadas += parte;
     }
   }
   const feriasDireito = cfg.dias_ferias;
