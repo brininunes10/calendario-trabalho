@@ -122,6 +122,29 @@ export async function criarRemoto({ url, chave, createClient } = {}) {
       return data;
     },
 
+    // Lembretes (Definições → Lembretes): a inscrição deste aparelho na tabela "lembretes". Vão direto
+    // ao servidor (precisam de rede), sem a fila: não são dados do calendário.
+    lembretes: {
+      async ler(endpoint) {
+        const { data, error } = await cliente.from('lembretes').select('*').eq('endpoint', endpoint).maybeSingle();
+        falhou(error);
+        return data;
+      },
+      async guardar(linha) {
+        const { error } = await cliente.from('lembretes').upsert(linha, { onConflict: 'user_id,endpoint' });
+        falhou(error);
+      },
+      async apagar(endpoint) {
+        const { error } = await cliente.from('lembretes').delete().eq('endpoint', endpoint);
+        falhou(error);
+      },
+      async testar() {
+        const { data, error } = await cliente.functions.invoke('lembretes', { method: 'POST', body: { teste: true } });
+        if (error) throw Object.assign(new Error(error.message ?? String(error)), { causa: error, status: error.context?.status ?? 0 });
+        return data;
+      },
+    },
+
     // Cliente de autenticação só em memória (não toca na sessão guardada): a app verifica uma ligação
     // de e-mail com ele e só depois decide se a sessão passa para o cliente principal (app.js).
     authTemporario: () => createClient(url, chave, {

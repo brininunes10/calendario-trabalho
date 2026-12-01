@@ -11,4 +11,7 @@ export const CONFIG_PADRAO = {
   chave: 'sb_publishable_xqoRRIbQ-VbPJjRGk_e8cg_N4QdFy_D',
   // E-mail para «Comentários e sugestões» em Definições › Sobre. Vazio: a ligação não aparece.
   contacto: 'suporte@mealheiroapp.pt',
+  // Chave PÚBLICA das notificações (VAPID), para os lembretes. A privada só existe nos segredos da
+  // Edge Function "lembretes" no Supabase. Vazio: Definições não mostra os lembretes.
+  vapid: 'BDcqcSV98YmtuO9xWORgkizroT4PYrjS2O8szmWfCezOxoCkaiCX5vz1fvaDHi8q1FP3leKoEri1cwmm6j6yn9o',
 };

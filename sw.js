@@ -101,3 +101,28 @@ self.addEventListener('fetch', (e) => {
   }
   // Tudo o resto (Supabase): pela rede, sem passar por aqui.
 });
+
+// ---------- Lembretes (notificações da Edge Function "lembretes") ----------
+// A mensagem traz { titulo, corpo, etiqueta }. A etiqueta substitui uma notificação igual ainda à vista.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data?.json() ?? {}; } catch { m = { corpo: e.data?.text() ?? '' }; }
+  e.waitUntil(self.registration.showNotification(m.titulo || 'Calendário', {
+    body: m.corpo || '',
+    icon: 'icones/icone-192.png',
+    badge: 'icones/icone-192.png',
+    tag: m.etiqueta || 'calendario',
+    lang: 'pt-PT',
+  }));
+});
+
+// Tocar na notificação abre a app (ou volta a uma janela já aberta).
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const aberta = janelas.find((j) => new URL(j.url).origin === self.location.origin);
+    if (aberta) return aberta.focus();
+    return self.clients.openWindow(new URL('./', self.registration.scope).href);
+  })());
+});

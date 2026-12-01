@@ -73,6 +73,7 @@
         <details class="tudo"><summary>Ler tudo sobre o que se guarda</summary><div><ul>
           <li><b>A conta:</b> o seu e-mail e a <span class="nb">palavra-passe</span>. A <span class="nb">palavra-passe</span> é guardada cifrada e ninguém a consegue ler, nem quem gere a app.</li>
           <li><b>O que regista:</b> as definições de cada ano (dias de férias, concelho, valor do subsídio, horário normal), o tipo de cada dia, as licenças, os recibos, os pagamentos e as notas, com as versões anteriores e os anexos (imagens e PDF).</li>
+          <li><b>Lembretes, se os ativar:</b> a inscrição de cada aparelho no serviço de notificações do navegador (um endereço e duas chaves) e os lembretes que escolheu. Desativá-los ou terminar sessão apaga a inscrição.</li>
           <li><b>Excel importado:</b> o ficheiro é lido no seu aparelho e não é enviado; só seguem os dias e as definições que confirmar.</li>
           <li><b>Registos de segurança:</b> o Supabase regista a hora e o endereço IP das entradas na conta, para detetar abusos.</li>
         </ul>
@@ -87,12 +88,13 @@
         <ul class="quem">
           <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg></span><b>A sua conta</b><span>Vê os seus dados, em todos os seus aparelhos. Outras contas nunca os veem.</span></li>
           <li class="forte"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L4 17v3h3l5.2-5.2a4 4 0 0 0 5.3-5.3l-2.5 2.5-2.5-2.5z"/></svg></span><b>Quem gere o Calendário</b><span>Tem acesso técnico ao servidor, mas não consulta os dados de ninguém.</span></li>
-          <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-8 5.5 5.5 0 0 0-10.7 1.3A3.4 3.4 0 0 0 7 18z"/></svg></span><b>Alojamento</b><span>Supabase, GitHub, jsDelivr e Resend (e-mails): só como fornecedores.</span></li>
+          <li><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-8 5.5 5.5 0 0 0-10.7 1.3A3.4 3.4 0 0 0 7 18z"/></svg></span><b>Alojamento</b><span>Supabase, GitHub, jsDelivr, Resend (e-mails) e o serviço de notificações do aparelho: só como fornecedores.</span></li>
         </ul>
         <details class="tudo"><summary>Ler tudo sobre quem vê</summary><div><ul>
           <li><b>A sua conta</b> é a única que vê os seus dados. São as regras da base de dados que o garantem, não apenas a app.</li>
           <li><b>Quem gere o Calendário</b> tem acesso técnico à base de dados e aos ficheiros, porque gere o serviço. Esse acesso só é usado para manter a app a funcionar, para resolver um problema que nos reporte ou quando a lei o obrigue.</li>
           <li>O <b>Supabase</b>, o <b>GitHub</b> e o <b>jsDelivr</b> tratam os dados apenas como fornecedores de alojamento. Os e-mails da conta (confirmar a conta, recuperar a <span class="nb">palavra-passe</span>) são enviados pelo <b>Resend</b>, que só recebe o endereço de destino e a mensagem.</li>
+          <li>Se ativar os <b>lembretes</b>, cada notificação passa pelo serviço de notificações do seu aparelho (Apple, Google ou Mozilla), que só recebe a mensagem do lembrete, cifrada até chegar ao aparelho.</li>
         </ul></div></details>
       </div>
     </section>
@@ -100,7 +102,7 @@
     <section class="revela" id="serve" aria-labelledby="serve-t">
       <div class="tema">
         <div class="tema-cab"><span class="ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg></span><h2 id="serve-t">Para que serve</h2></div>
-        <p class="resumo">Só para o Calendário funcionar: mostrar o seu calendário, tê-lo igual em todos os seus aparelhos e enviar os e-mails da conta. Não há anúncios, perfis nem análise para terceiros.</p>
+        <p class="resumo">Só para o Calendário funcionar: mostrar o seu calendário, tê-lo igual em todos os seus aparelhos, enviar os e-mails da conta e os lembretes que ativar. Não há anúncios, perfis nem análise para terceiros.</p>
       </div>
     </section>
 

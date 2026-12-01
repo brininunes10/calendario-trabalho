@@ -200,6 +200,16 @@ Depois de publicar, já não é preciso apagar contas à mão: a pessoa fá-lo n
 
 Se apagar só o utilizador (ponto 4), as linhas e os ficheiros ficam nas tabelas e no Storage. Por isso, faça os pontos 2 e 3 primeiro.
 
+### 3.7 Lembretes (função `lembretes`), opcional
+
+Notificações às 19:00 no aparelho de cada pessoa: o recibo do mês anterior por registar, as férias do ano anterior a acabar (1 e 20 de abril) e as férias a começar (na véspera). Cada pessoa ativa-as em **Definições** → **Lembretes**; no iPhone só funcionam com a app instalada no ecrã principal (iOS 16.4 ou mais recente). Sem este passo, a secção não serve de nada: deixe `vapid` vazio em `config.js` para a esconder.
+
+1. **Chaves das notificações (VAPID).** Num computador com o Node.js: `npx web-push generate-vapid-keys`. A **pública** vai para `vapid` em `config.js`. A **privada** nunca vai para o repositório.
+2. **Publicar a função** `supabase/functions/lembretes` (os ficheiros `index.ts` e `regras.js`), como no passo 3.6, com **Verify JWT desligado** (a tarefa agendada não tem sessão; a função confere ela própria quem chama).
+3. **Segredos da função** (Edge Functions → Secrets): `VAPID_PUBLICA`, `VAPID_PRIVADA`, `VAPID_CONTACTO` (ex.: `mailto:suporte@exemplo.pt`) e `LEMBRETES_SEGREDO` (uma frase longa e aleatória).
+4. **Tarefa de hora a hora:** no SQL Editor, corra `supabase/lembretes-agendar.sql`, com o endereço do projeto e o mesmo `LEMBRETES_SEGREDO`.
+5. **Experimentar:** na app, ative os lembretes e toque em **Enviar um teste**.
+
 ## 4. Copiar o endereço e a chave pública
 
 1. Abra **Project Settings** → **API** (ou **Data API** e **API Keys**).

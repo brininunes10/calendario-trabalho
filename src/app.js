@@ -23,6 +23,7 @@ import { CONFIG_PADRAO } from '../config.js';
 import { atribuicaoMealheiro } from './ui/mealheiro.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
 import { animarEstados } from './ui/animar.js';
+import { desligarLembretes } from './ui/lembretes.js';
 
 if (typeof document !== 'undefined') animarEstados();
 
@@ -539,6 +540,8 @@ async function terminarSessao({ mudarLigacao = false, aceitar = [], contaApagada
     if (contaApagada) guardarAvisoEntrada('A sua conta foi apagada.');
     // Só depois de apagar: se apagar falhar, a sessão continua (não fica uma cópia sem dona).
     if (!demo) {
+      // Este aparelho deixa de receber os lembretes desta conta.
+      if (!contaApagada) await desligarLembretes();
       try { await estado.remoto?.cliente?.auth?.signOut?.({ scope: 'local' }); } catch { /* sem rede: basta apagar */ }
       localStorage.removeItem(SESSAO);
       localStorage.removeItem(DONO);
