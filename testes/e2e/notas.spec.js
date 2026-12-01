@@ -268,11 +268,11 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   await abrirMes(page);
   await irParaNotas(page);
   await expect(page.getByLabel('Mês', { exact: true })).toHaveValue('2026-11');
-  await expect(lista(page).locator('.nota')).toHaveCount(3);
-  await expect(page.locator('.contagem')).toHaveText('3 notas');
+  await expect(lista(page).locator('.nota')).toHaveCount(4);
+  await expect(page.locator('.contagem')).toHaveText('4 notas');
 
   await filtrarMes(page, 'Todos os meses');
-  await expect(lista(page).locator('.nota')).toHaveCount(6);
+  await expect(lista(page).locator('.nota')).toHaveCount(7);
   await page.getByLabel('Pessoa').selectOption('Chefia de exemplo');
   await expect(lista(page).locator('.nota')).toHaveCount(3);
   await page.getByLabel('Pessoa').selectOption('');
@@ -293,7 +293,7 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   const texto = await readFile(await descarga.path(), 'utf8');
   expect(texto.charCodeAt(0)).toBe(0xFEFF);
   expect(texto).toContain('Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em');
-  expect(texto.split('\r\n').filter(Boolean)).toHaveLength(4);
+  expect(texto.split('\r\n').filter(Boolean)).toHaveLength(5);
 
   // PDF: vista de impressão e window.print().
   await page.evaluate(() => { globalThis.__impressoes = 0; window.print = () => { globalThis.__impressoes++; }; });

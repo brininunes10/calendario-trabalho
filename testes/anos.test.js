@@ -8,7 +8,13 @@ import { prepararImportacao } from '../src/logica/importar-excel.js';
 test('ano sem linha: 1/1, 22 dias, valor, Carnaval e concelho do ano anterior, transitadas = por gozar', () => {
   expect(anoNovo(2027, ctx, '2027-01-04')).toEqual({
     ano: 2027, inicio: '2027-01-01', dias_ferias: 22, ferias_transitadas: 14, valor_diario_cent: 600, carnaval: true, concelho: 'porto',
+    hora_entrada: null, hora_saida: null,
   });
+});
+
+test('horário do ano anterior passa para o ano novo', () => {
+  const c = { ...ctx, anos: new Map([[2026, { ...ctx.anos.get(2026), hora_entrada: '09:00:00', hora_saida: '17:30:00' }]]) };
+  expect(anoNovo(2027, c, '2027-01-04')).toMatchObject({ hora_entrada: '09:00:00', hora_saida: '17:30:00' });
 });
 
 test('concelho do ano anterior: outro concelho ou nenhum', () => {

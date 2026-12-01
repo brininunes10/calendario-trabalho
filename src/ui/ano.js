@@ -6,7 +6,8 @@ import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisAno, comparacaoRecibo } from '../logica/totais.js';
 import { comProposta } from '../logica/anos.js';
 import { euros, nomeMes } from '../logica/formato.js';
-import { esc, aparencia, linhaLicenca } from './util.js';
+import { esc, aparencia, linhaLicenca, linhaBanco, lerNotas } from './util.js';
+import { bancoDeHoras } from '../logica/horas.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -61,11 +62,12 @@ export function mostrarAno(el, { ano }) {
     const minha = ++vez;
     const hoje = estado.hoje();
     // Ano sem linha: os valores propostos, como nas Definições (não se grava nada).
-    const ctx = comProposta(ano, await estado.ctx(), hoje);
+    const [lido, notas] = await Promise.all([estado.ctx(), lerNotas({ ano })]);
+    const ctx = comProposta(ano, lido, hoje);
     if (minha !== vez || !el.contains(raiz)) return;
     const t = totaisAno(ano, ctx, hoje);
     desenharAviso(raiz.querySelector('.ano-aviso-lugar'), t);
-    desenharResumo(raiz.querySelector('.ano-resumo'), t);
+    desenharResumo(raiz.querySelector('.ano-resumo'), t, bancoDeHoras(notas, ctx));
     desenharMeses(raiz.querySelector('.ano-meses'), ano, ctx, t);
     desenharTabela(raiz.querySelector('.ano-rolar'), ano, ctx, t);
     raiz.dataset.pronta = estado.lido ? 'sim' : 'não';
@@ -82,7 +84,7 @@ function desenharAviso(lugar, t) {
   lugar.innerHTML = texto ? `<p class="ano-aviso">${esc(texto)}</p>` : '';
 }
 
-function desenharResumo(caixa, t) {
+function desenharResumo(caixa, t, banco) {
   const naLicenca = linhaLicenca(t.trabalhadosNaLicenca, { dias: t.pagamentosDias, cent: t.pagamentosCent });
   caixa.innerHTML = `<div class="numeros">
       <div class="numero"><b>${t.trabalhados}</b><span>dias trabalhados</span></div>
@@ -90,6 +92,7 @@ function desenharResumo(caixa, t) {
       <div class="numero"><b>${t.licenca}</b><span>dias de licença</span></div>
     </div>
     <div class="subsidio"><span>Subsídio no ano</span><b>${euros(t.subsidioCent)}</b></div>
+    ${banco.contadas || banco.consultas ? linhaBanco(banco, 'Banco de horas no ano') : ''}
     <dl class="ferias">
       <div class="ferias-linha"><dt>Férias gozadas</dt><dd>${t.feriasGozadas}</dd></div>
       <div class="ferias-linha"><dt>Férias marcadas (ainda por vir)</dt><dd>${t.feriasMarcadas}</dd></div>
