@@ -8,6 +8,7 @@ import { configAno } from './dias.js';
 
 const minutos = (t) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null);
 const CONTAM = new Set(['saida_antecipada', 'entrada_tardia', 'consulta', 'horas_a_mais']);
+// Trabalho no almoço: o tempo escrito na nota (minutos) soma ao saldo, com ou sem horário.
 
 // Tempo fora do horário (chegar depois, sair antes) e tempo a mais (chegar antes, sair depois).
 function diferencas(nota, entrada, saida) {
@@ -22,6 +23,7 @@ function diferencas(nota, entrada, saida) {
 // Conta de uma nota: null se não entra (tipo que não conta ou sem horas); { semHorario: true } se o
 // ano não tem horário; senão { saldo, consulta } em minutos (saldo com sinal; consulta à parte).
 export function minutosDaNota(n, ctx) {
+  if (n.tipo === 'almoco') return n.minutos > 0 ? { saldo: n.minutos, consulta: 0, almoco: n.minutos } : null;
   if (!CONTAM.has(n.tipo) || (!n.hora_entrada && !n.hora_saida)) return null;
   const cfg = configAno(Number(n.data.slice(0, 4)), ctx);
   const entrada = minutos(cfg.hora_entrada);
@@ -35,17 +37,18 @@ export function minutosDaNota(n, ctx) {
 // notas: as atuais (lerNotas), de qualquer mês ou ano. ctx: para o horário de cada ano.
 // contadas: notas que entraram nas contas; semHorario: notas que contariam mas o ano não tem horário.
 export function bancoDeHoras(notas, ctx) {
-  const r = { mais: 0, menos: 0, saldo: 0, consultas: 0, contadas: 0, semHorario: 0 };
+  const r = { mais: 0, menos: 0, almoco: 0, saldo: 0, consultas: 0, contadas: 0, semHorario: 0 };
   for (const n of notas) {
     const m = minutosDaNota(n, ctx);
     if (!m) continue;
     if (m.semHorario) { r.semHorario++; continue; }
-    if (m.saldo > 0) r.mais += m.saldo;
+    if (m.almoco) r.almoco += m.almoco;
+    else if (m.saldo > 0) r.mais += m.saldo;
     else r.menos -= m.saldo;
     r.consultas += m.consulta;
     if (m.saldo || m.consulta) r.contadas++;
   }
-  r.saldo = r.mais - r.menos;
+  r.saldo = r.mais + r.almoco - r.menos;
   return r;
 }
 

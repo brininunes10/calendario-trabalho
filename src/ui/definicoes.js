@@ -18,6 +18,7 @@ import { CONFIG_PADRAO } from '../../config.js';
 import { camposSenhaNova, ligarOlho, validarSenhaNova, mensagemNovaSenha } from './entrar.js';
 import { htmlExportar, ligarBlocoExportar, abrirApagarConta } from './conta.js';
 import { montarLembretes, lembretesDisponiveis } from './lembretes.js';
+import { formatoHoras } from '../logica/horas.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
 // o worker carrega o SheetJS da CDN. carregarMs: tempo máximo até o SheetJS chegar; limiteMs: tempo
@@ -223,8 +224,11 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
       <div class="def-grelha">
         <div class="campo"><label for="def-hora-entrada">Entrada</label><input id="def-hora-entrada" name="horaEntrada" type="time" value="${esc((v.hora_entrada ?? '').slice(0, 5))}"></div>
         <div class="campo"><label for="def-hora-saida">Saída</label><input id="def-hora-saida" name="horaSaida" type="time" value="${esc((v.hora_saida ?? '').slice(0, 5))}"></div>
+        <div class="campo def-almoco"><label for="def-almoco">Almoço</label><select id="def-almoco" name="almoco">
+          <option value="">—</option>${[30, 45, 60, 75, 90, 105, 120, 150, 180].map((m) => `<option value="${m}"${m === v.almoco_min ? ' selected' : ''}>${formatoHoras(m)}</option>`).join('')}
+        </select></div>
       </div>
-      <span class="ajuda" id="def-horario-ajuda">Para o banco de horas: as notas com horas comparam-se com este horário. Vazio, não se conta.</span>
+      <span class="ajuda" id="def-horario-ajuda">Para o banco de horas: as notas com horas comparam-se com este horário (vazio, não se conta). O almoço é o tempo que já vem escrito na nota «Trabalho no almoço».</span>
     </fieldset>
     <div class="campo">
       <label for="def-concelho">Concelho (feriado municipal)</label>
@@ -270,7 +274,7 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
       await estado.sync.aplicar({
         tabela: 'anos',
         tipo: 'upsert',
-        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked, concelho: f.concelho.value || null, hora_entrada: horaEntrada, hora_saida: horaSaida },
+        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked, concelho: f.concelho.value || null, hora_entrada: horaEntrada, hora_saida: horaSaida, almoco_min: Number(f.almoco.value) || null },
       });
     } catch (erro) {
       console.error(erro);
@@ -738,7 +742,7 @@ function montarImportar(caixa) {
             ops.push({
               tabela: 'anos',
               tipo: 'upsert',
-              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval, concelho: cfg.concelho ?? null, hora_entrada: cfg.hora_entrada ?? null, hora_saida: cfg.hora_saida ?? null },
+              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval, concelho: cfg.concelho ?? null, hora_entrada: cfg.hora_entrada ?? null, hora_saida: cfg.hora_saida ?? null, almoco_min: cfg.almoco_min ?? null },
             });
           }
           for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {

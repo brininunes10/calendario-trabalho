@@ -56,3 +56,12 @@ describe('minutosDaNota', () => {
     expect(minutosDaNota(nota('saida_antecipada', { hora_saida: '17:00' }), ctx({ hora_entrada: null, hora_saida: null }))).toEqual({ semHorario: true });
   });
 });
+
+describe('trabalho no almoço', () => {
+  it('soma o tempo escrito, com ou sem horário, numa parte própria', () => {
+    const notas = [nota('almoco', { minutos: 45 }), nota('almoco', { minutos: 90 }), nota('saida_antecipada', { hora_saida: '17:00' })];
+    expect(bancoDeHoras(notas, ctx())).toMatchObject({ almoco: 135, mais: 0, menos: 60, saldo: 75, contadas: 3 });
+    expect(bancoDeHoras([nota('almoco', { minutos: 30 })], ctx({ hora_entrada: null, hora_saida: null }))).toMatchObject({ almoco: 30, saldo: 30, semHorario: 0 });
+    expect(minutosDaNota(nota('almoco', { minutos: null }), ctx())).toBeNull();
+  });
+});

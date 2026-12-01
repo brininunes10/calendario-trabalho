@@ -18,7 +18,7 @@ Várias pessoas podem usar a mesma instalação: cada uma cria a sua conta na ap
 
 **Férias e licenças no calendário do telemóvel:** no ecrã **Ano**, "Descarregar férias e licenças (.ics)" gera um ficheiro com as férias desse ano (os dias seguidos num só evento, mesmo com fins de semana e feriados pelo meio; meios dias à parte) e as licenças. Abra-o no iPhone para o juntar ao Calendário, ou importe-o no Google Calendar ou no Outlook.
 
-O **banco de horas** compara as horas das notas com o horário normal de cada ano (**Definições** → **Ano** → **Horário normal**): saídas antecipadas e entradas tardias descontam, notas do tipo **Horas a mais** somam e as consultas ficam numa linha à parte, sem descontar. O saldo aparece no resumo do mês e do ano. Sem horário, não se conta.
+O **banco de horas** compara as horas das notas com o horário normal de cada ano (**Definições** → **Ano** → **Horário normal**): saídas antecipadas e entradas tardias descontam, notas do tipo **Horas a mais** somam, tal como as notas **Trabalho no almoço** (o tempo que se escreve, por omissão o almoço do ano em **Horário normal**; na folha do dia há o atalho **Trabalhei no almoço**) e as consultas ficam numa linha à parte, sem descontar. O saldo aparece no resumo do mês e do ano. Sem horário, não se conta.
 
 Em **Definições** → **Conta**, cada pessoa pode **exportar os seus dados** (um ZIP com `dados.json`, os anexos e um `LEIA-ME.txt`; sem rede, exporta a cópia do aparelho) e **apagar a sua conta** (com a palavra-passe; apaga os dados, os ficheiros e a conta no servidor, através da Edge Function `supabase/functions/apagar-conta`, publicada uma vez: [docs/instalar.md](docs/instalar.md), passo 3.6).
 

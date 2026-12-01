@@ -3,7 +3,9 @@
 // Os anexos novos ficam ligados ao id da versão em que foram juntos.
 
 import { estado } from '../app.js';
-import { TIPOS_NOTA, historico, pessoasUsadas } from '../logica/notas.js';
+import { TIPOS_NOTA, historico, pessoasUsadas, horasDaNota } from '../logica/notas.js';
+import { formatoHoras } from '../logica/horas.js';
+import { configAno } from '../logica/dias.js';
 import { dataLonga, diaEMes } from '../logica/formato.js';
 import { dataValida } from '../logica/datas.js';
 import { abrirFolha } from './folha.js';
@@ -30,6 +32,7 @@ function campos(v) {
     tipo: v.tipo,
     hora_entrada: hora(v.hora_entrada),
     hora_saida: hora(v.hora_saida),
+    minutos: v.tipo === 'almoco' && v.minutos > 0 ? v.minutos : null,
     pessoa: limpo(v.pessoa),
     texto: v.texto ?? '',
     arquivada: Boolean(v.arquivada),
@@ -63,6 +66,8 @@ function mudancas(antes, depois, anexos) {
   if (antes.tipo !== depois.tipo) m.push(linha('Tipo', TIPOS_NOTA[antes.tipo], TIPOS_NOTA[depois.tipo]));
   if (hora(antes.hora_entrada) !== hora(depois.hora_entrada)) m.push(linha('Entrada', hora(antes.hora_entrada), hora(depois.hora_entrada)));
   if (hora(antes.hora_saida) !== hora(depois.hora_saida)) m.push(linha('Saída', hora(antes.hora_saida), hora(depois.hora_saida)));
+  const noAlmoco = (v) => (v.tipo === 'almoco' && v.minutos > 0 ? formatoHoras(v.minutos) : null);
+  if (noAlmoco(antes) !== noAlmoco(depois)) m.push(linha('Tempo no almoço', noAlmoco(antes), noAlmoco(depois)));
   if (limpo(antes.pessoa) !== limpo(depois.pessoa)) m.push(linha('Quem', limpo(antes.pessoa), limpo(depois.pessoa)));
   if ((antes.texto ?? '') !== (depois.texto ?? '')) m.push('Texto alterado');
   const oa = new Set(antes.anexos_ocultos ?? []);
@@ -81,7 +86,7 @@ export function htmlHistorico(versoes, anexos) {
     const juntos = anexos.filter((a) => a.versao_id === v.id).map((a) => `Anexo junto: ${a.nome}`);
     const lista = [...mudancas(vs[i - 1], v, anexos), ...juntos];
     if (i > 0 && lista.length === 0) lista.push('Sem alterações nos campos');
-    const horas = [hora(v.hora_entrada) && `Entrada ${hora(v.hora_entrada)}`, hora(v.hora_saida) && `Saída ${hora(v.hora_saida)}`].filter(Boolean);
+    const horas = horasDaNota(v);
     return `<li class="versao">
       <h3>${v.versao != null ? `Versão ${v.versao}` : 'Versão por enviar'}</h3>
       <p class="versao-quando">${esc(quandoVersao(v))}</p>
@@ -151,14 +156,19 @@ export async function abrirAnexo(a) {
 // Editor
 // ---------------------------------------------------------------------------
 
-export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
+// tipo: o tipo já escolhido numa nota nova (ex.: 'almoco', do atalho "Trabalhei no almoço" do dia).
+export async function abrirNota(id = null, { data = null, aviso = '', tipo = null } = {}) {
   const [notas, versoes, anexos] = await Promise.all(['notas', 'nota_versoes', 'anexos'].map((t) => estado.local.ler(t)));
   const nota = id ? notas.find((x) => x.id === id) ?? null : null;
   const vs = nota ? historico(versoes.filter((v) => v.nota_id === id)) : [];
   const atual = vs.at(-1) ?? null;
   const existe = Boolean(atual);
   const notaId = existe ? id : crypto.randomUUID();
-  const base = campos(atual ?? { data: data ?? estado.hoje(), tipo: null, texto: '' });
+  const base = campos(atual ?? { data: data ?? estado.hoje(), tipo, texto: '' });
+  // Tempo de almoço do ano (Definições → Ano → Horário normal), para começar o campo "Quanto tempo".
+  const ctxAno = await estado.ctx();
+  const almocoDoAno = (d) => configAno(Number(String(d).slice(0, 4)), ctxAno).almoco_min || 60;
+  const MINUTOS = Array.from({ length: 16 }, (_, i) => (i + 1) * 15); // 15 min a 4 h
   const doNota = anexos.filter((a) => a.nota_id === notaId).sort((x, y) => (Date.parse(quandoAnexo(x)) || 0) - (Date.parse(quandoAnexo(y)) || 0));
   const ocultosAntes = new Set(base.anexos_ocultos);
   const ocultos = new Set(ocultosAntes);
@@ -186,6 +196,11 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
     <div class="horas">
       <div class="campo"><label for="nota-entrada-${k}">Hora de entrada</label><input id="nota-entrada-${k}" name="entrada" type="time" value="${esc(base.hora_entrada ?? '')}"></div>
       <div class="campo"><label for="nota-saida-${k}">Hora de saída</label><input id="nota-saida-${k}" name="saida" type="time" value="${esc(base.hora_saida ?? '')}"></div>
+    </div>
+    <div class="campo nota-minutos"${base.tipo === 'almoco' ? '' : ' hidden'}>
+      <label for="nota-minutos-${k}">Quanto tempo trabalhou no almoço</label>
+      <select id="nota-minutos-${k}" name="minutos" aria-describedby="nota-minutos-ajuda-${k}">${MINUTOS.map((m) => `<option value="${m}"${m === (base.minutos ?? almocoDoAno(base.data)) ? ' selected' : ''}>${formatoHoras(m)}</option>`).join('')}</select>
+      <span class="ajuda" id="nota-minutos-ajuda-${k}">Soma ao banco de horas.</span>
     </div>
     <div class="campo">
       <label for="nota-pessoa-${k}">Quem autorizou ou pediu</label>
@@ -262,6 +277,11 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
     }
   });
 
+  // "Quanto tempo" só no trabalho no almoço.
+  form.querySelector('.tipos-nota').addEventListener('change', () => {
+    form.querySelector('.nota-minutos').hidden = form.querySelector('input[name="tipo"]:checked')?.value !== 'almoco';
+  });
+
   ficheiroInput.addEventListener('change', () => {
     const erros = [];
     for (const f of ficheiroInput.files) {
@@ -297,6 +317,7 @@ export async function abrirNota(id = null, { data = null, aviso = '' } = {}) {
       tipo: form.querySelector('input[name="tipo"]:checked')?.value ?? null,
       hora_entrada: f.entrada.value || null,
       hora_saida: f.saida.value || null,
+      minutos: Number(f.minutos.value) || null,
       pessoa: f.pessoa.value,
       texto: f.texto.value,
       arquivada,

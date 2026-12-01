@@ -82,6 +82,8 @@ alter table public.dias add column if not exists meio bool not null default fals
 -- Horário normal do ano (banco de horas a partir das notas). Sem horário (null), não se conta.
 alter table public.anos add column if not exists hora_entrada time;
 alter table public.anos add column if not exists hora_saida time;
+-- Tempo de almoço (minutos), o valor por omissão das notas «Trabalho no almoço».
+alter table public.anos add column if not exists almoco_min int check (almoco_min between 0 and 600);
 
 -- ---------------------------------------------------------------------------
 -- Tabelas só de inserção (registo)
@@ -101,7 +103,7 @@ create table if not exists public.nota_versoes (
   nota_id uuid not null,
   versao int not null default 1,             -- imposta pelo servidor (trigger)
   data date not null,
-  tipo text not null check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais')),
+  tipo text not null check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais', 'almoco')),
   hora_entrada time,
   hora_saida time,
   pessoa text,
@@ -116,10 +118,12 @@ create table if not exists public.nota_versoes (
   foreign key (nota_id, user_id) references public.notas (id, user_id)
 );
 
--- Tipo "horas_a_mais" (banco de horas): a regra é refeita para chegar também a bases criadas antes.
+-- Tipos "horas_a_mais" e "almoco" (banco de horas): a regra é refeita para chegar também a bases criadas antes.
+-- minutos: o tempo de trabalho no almoço (só nas notas desse tipo).
+alter table public.nota_versoes add column if not exists minutos int check (minutos between 1 and 600);
 alter table public.nota_versoes drop constraint if exists nota_versoes_tipo_check;
 alter table public.nota_versoes add constraint nota_versoes_tipo_check
-  check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais'));
+  check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais', 'almoco'));
 
 create table if not exists public.anexos (
   id uuid primary key,                       -- gerado no aparelho

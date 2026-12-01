@@ -2,7 +2,7 @@
 // A filtragem é a de logica/notas.js (notasAtuais); aqui só se desenha.
 
 import { estado } from '../app.js';
-import { notasAtuais, pessoasUsadas, notasCsv, historico, TIPOS_NOTA } from '../logica/notas.js';
+import { notasAtuais, pessoasUsadas, notasCsv, historico, TIPOS_NOTA, horasDaNota } from '../logica/notas.js';
 import { totaisMes, comparacaoRecibo } from '../logica/totais.js';
 import { configAno } from '../logica/dias.js';
 import { bancoDeHoras, minutosDaNota, formatoHoras } from '../logica/horas.js';
@@ -203,12 +203,13 @@ async function exportarPdf({ lista, tabelas }, f) {
     }).join(' · ');
     const detalhe = (b) => [
       b.mais && `${formatoHoras(b.mais)} a mais`,
+      b.almoco && `${formatoHoras(b.almoco)} no almoço`,
       b.menos && `${formatoHoras(b.menos)} em saídas e entradas fora de horas`,
       b.consultas && `consultas: ${formatoHoras(b.consultas)}, à parte`,
       b.semHorario && `${b.semHorario === 1 ? '1 nota' : `${b.semHorario} notas`} por contar (sem horário)`,
     ].filter(Boolean).join(' · ');
     banco = `<section class="imp-banco"><h2>Banco de horas</h2>
-      <p>Horário normal: ${esc(horario)}. Saídas antecipadas e entradas tardias descontam; as notas «Horas a mais» somam; as consultas ficam à parte. Contam todas as notas do período, mesmo as que os filtros escondem.</p>
+      <p>Horário normal: ${esc(horario)}. Saídas antecipadas e entradas tardias descontam; as notas «Horas a mais» e «Trabalho no almoço» somam; as consultas ficam à parte. Contam todas as notas do período, mesmo as que os filtros escondem.</p>
       ${linhas.length ? `<table><thead><tr><th scope="col">Mês</th><th scope="col">Saldo</th><th scope="col">Detalhe</th></tr></thead><tbody>${linhas.map(({ chave, b }) => `<tr><td>${esc(nomeDoMes(chave))}</td><td>${esc(formatoHoras(b.saldo, { sinal: true }))}</td><td>${esc(detalhe(b))}</td></tr>`).join('')}</tbody>
         ${linhas.length > 1 ? `<tfoot><tr><th scope="row">Total</th><td>${esc(formatoHoras(total.saldo, { sinal: true }))}</td><td>${esc(detalhe(total))}</td></tr></tfoot>` : ''}</table>`
         : '<p>Sem notas com horas neste período.</p>'}
@@ -219,7 +220,7 @@ async function exportarPdf({ lista, tabelas }, f) {
     const vs = historico(tabelas.versoes.filter((v) => v.nota_id === x.id));
     const anexos = tabelas.anexos.filter((a) => a.nota_id === x.id);
     const ocultos = new Set(x.anexos_ocultos);
-    const horas = [x.hora_entrada && `Entrada ${x.hora_entrada.slice(0, 5)}`, x.hora_saida && `Saída ${x.hora_saida.slice(0, 5)}`].filter(Boolean);
+    const horas = horasDaNota(x);
     const quando = (a) => a.criado_em ?? a.criado_no_aparelho;
     // Com o banco de horas: o que esta nota conta (arquivadas não contam).
     const m = f.banco && !x.arquivada ? minutosDaNota(x, ctx) : null;

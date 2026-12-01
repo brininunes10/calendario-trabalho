@@ -157,3 +157,4 @@ button.anexo-nome { color: var(--accent); min-height: 44px; padding-top: 0; }
 @media (prefers-reduced-transparency: reduce) {
   .filtros, .exportar { background: var(--card); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+.nota-minutos[hidden] { display: none; }
