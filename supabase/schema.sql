@@ -277,3 +277,61 @@ create policy ponto_anexos_inserir on storage.objects for insert to authenticate
 drop policy if exists ponto_anexos_ler on storage.objects;
 create policy ponto_anexos_ler on storage.objects for select to authenticated
   using (bucket_id = 'anexos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+
+-- ---------------------------------------------------------------------------
+-- Lembretes (notificações): uma inscrição por aparelho, criada na app (Definições → Lembretes).
+-- A Edge Function "lembretes" lê-as com a chave de serviço e manda as notificações às 19:00.
+-- O endpoint e as chaves são do serviço de notificações do navegador (Apple, Google, Mozilla).
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.lembretes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  endpoint text not null,
+  p256dh text not null,
+  auth text not null,
+  recibo bool not null default true,
+  recibo_dia int not null default 20 check (recibo_dia between 1 and 28),
+  transitadas bool not null default true,
+  ferias bool not null default true,
+  criado_em timestamptz not null default now(),
+  unique (user_id, endpoint)
+);
+create index if not exists lembretes_user_idx on public.lembretes (user_id);
+
+-- Que lembrete já foi enviado a que inscrição (para não repetir). Só a Edge Function lhe mexe.
+create table if not exists public.lembretes_enviados (
+  lembrete_id uuid not null references public.lembretes (id) on delete cascade,
+  chave text not null,
+  enviado_em timestamptz not null default now(),
+  primary key (lembrete_id, chave)
+);
+
+alter table public.lembretes enable row level security;
+revoke all on public.lembretes from public, anon, authenticated;
+grant select, insert, update, delete on public.lembretes to authenticated;
+drop policy if exists ler on public.lembretes;
+drop policy if exists inserir on public.lembretes;
+drop policy if exists alterar on public.lembretes;
+drop policy if exists apagar on public.lembretes;
+create policy ler on public.lembretes for select to authenticated using (user_id = (select auth.uid()));
+create policy inserir on public.lembretes for insert to authenticated with check (user_id = (select auth.uid()));
+create policy alterar on public.lembretes for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy apagar on public.lembretes for delete to authenticated using (user_id = (select auth.uid()));
+
+alter table public.lembretes_enviados enable row level security;
+revoke all on public.lembretes_enviados from public, anon, authenticated;
+
+-- Chaves da função "lembretes" guardadas no Vault (VAPID_PUBLICA, VAPID_PRIVADA, VAPID_CONTACTO,
+-- LEMBRETES_SEGREDO). Só a chave de serviço (a função) as pode ler.
+create or replace function public.lembretes_segredos()
+returns table (nome text, valor text)
+language sql
+security definer
+set search_path = ''
+as $$
+  select name::text, decrypted_secret::text from vault.decrypted_secrets
+  where name in ('VAPID_PUBLICA', 'VAPID_PRIVADA', 'VAPID_CONTACTO', 'LEMBRETES_SEGREDO');
+$$;
+revoke all on function public.lembretes_segredos() from public, anon, authenticated;
+grant execute on function public.lembretes_segredos() to service_role;

@@ -17,6 +17,7 @@ import { atribuicaoMealheiro, VERSAO_APP } from './mealheiro.js';
 import { CONFIG_PADRAO } from '../../config.js';
 import { camposSenhaNova, ligarOlho, validarSenhaNova, mensagemNovaSenha } from './entrar.js';
 import { htmlExportar, ligarBlocoExportar, abrirApagarConta } from './conta.js';
+import { montarLembretes, lembretesDisponiveis } from './lembretes.js';
 
 // O Excel é lido num Worker (importar-worker.js), criado só depois de escolher o ficheiro;
 // o worker carrega o SheetJS da CDN. carregarMs: tempo máximo até o SheetJS chegar; limiteMs: tempo
@@ -94,6 +95,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido, foco } = {}) {
       </div>
       <div class="def-col">
         <section class="def-bloco vidro def-importar" aria-labelledby="def-imp-titulo"></section>
+        ${lembretesDisponiveis() ? '<section class="def-bloco vidro def-lembretes" aria-labelledby="def-lemb-titulo"></section>' : ''}
         ${estado.demo ? '' : '<section class="def-bloco vidro def-conta" aria-labelledby="def-conta-titulo"></section>'}
         <section class="def-bloco vidro def-ligacao" aria-labelledby="def-lig-titulo"></section>
         <section class="def-bloco vidro def-sobre" aria-labelledby="def-sobre-titulo"></section>
@@ -133,6 +135,7 @@ export function mostrarDefinicoes(el, { ano: anoPedido, foco } = {}) {
     if (b) abrirPagamento(b.dataset.pagamento);
   });
   montarImportar(raiz.querySelector('.def-importar'));
+  if (lembretesDisponiveis()) montarLembretes(raiz.querySelector('.def-lembretes'));
   if (!estado.demo) montarConta(raiz.querySelector('.def-conta'));
   montarLigacao(raiz.querySelector('.def-ligacao'));
   montarSobre(raiz.querySelector('.def-sobre'));
