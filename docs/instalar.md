@@ -206,8 +206,9 @@ Notificações às 19:00 no aparelho de cada pessoa: o recibo do mês anterior p
 
 1. **Chaves das notificações (VAPID).** Num computador com o Node.js: `npx web-push generate-vapid-keys`. A **pública** vai para `vapid` em `config.js`. A **privada** nunca vai para o repositório.
 2. **Publicar a função** `supabase/functions/lembretes` (os ficheiros `index.ts` e `regras.js`), como no passo 3.6, com **Verify JWT desligado** (a tarefa agendada não tem sessão; a função confere ela própria quem chama).
-3. **Segredos da função** (Edge Functions → Secrets): `VAPID_PUBLICA`, `VAPID_PRIVADA`, `VAPID_CONTACTO` (ex.: `mailto:suporte@exemplo.pt`) e `LEMBRETES_SEGREDO` (uma frase longa e aleatória).
-4. **Tarefa de hora a hora:** no SQL Editor, corra `supabase/lembretes-agendar.sql`, com o endereço do projeto e o mesmo `LEMBRETES_SEGREDO`.
+3. **Chaves no Vault** (SQL Editor; ficam cifradas e só a função as lê, pela função SQL `lembretes_segredos` do `schema.sql`):
+   `select vault.create_secret('<chave pública>', 'VAPID_PUBLICA');`, `select vault.create_secret('<chave privada>', 'VAPID_PRIVADA');` e `select vault.create_secret('mailto:suporte@exemplo.pt', 'VAPID_CONTACTO');`. (Também podem ir para Edge Functions → Secrets, com os mesmos nomes.)
+4. **Tarefa de hora a hora:** no SQL Editor, corra `supabase/lembretes-agendar.sql`, com o endereço do projeto e uma frase longa e aleatória no lugar de `<SEGREDO>` (fica no Vault como `LEMBRETES_SEGREDO`).
 5. **Experimentar:** na app, ative os lembretes e toque em **Enviar um teste**.
 
 ## 4. Copiar o endereço e a chave pública

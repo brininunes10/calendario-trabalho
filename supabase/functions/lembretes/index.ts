@@ -7,8 +7,10 @@
 // - Da app, "Enviar um teste": com a sessão da pessoa (Authorization) e { teste: true }. Manda uma
 //   notificação de teste só para as inscrições dessa conta.
 //
-// Segredos da função (Edge Functions → Secrets): VAPID_PUBLICA, VAPID_PRIVADA, VAPID_CONTACTO
-// (mailto:…) e LEMBRETES_SEGREDO. SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem.
+// Chaves: VAPID_PUBLICA, VAPID_PRIVADA, VAPID_CONTACTO (mailto:…) e LEMBRETES_SEGREDO, nos segredos
+// da função (Edge Functions → Secrets) ou, se lá não estiverem, no Vault do Supabase (lidas pela
+// função SQL lembretes_segredos, que só a chave de serviço pode chamar; ver schema.sql).
+// SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY já existem.
 // Inscrições que o serviço de notificações diz já não existirem (404 ou 410) são apagadas.
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.45.4';
@@ -68,6 +70,13 @@ async function dadosDe(admin: SupabaseClient, uid: string, hoje: string) {
   };
 }
 
+// Chaves guardadas no Vault (nome → valor). Sem a função SQL ou sem chaves: vazio.
+async function chavesDoCofre(admin: SupabaseClient): Promise<Record<string, string>> {
+  const { data, error } = await admin.rpc('lembretes_segredos');
+  if (error) return {};
+  return Object.fromEntries((data ?? []).map((l: { nome: string; valor: string }) => [l.nome, l.valor]));
+}
+
 Deno.serve(async (pedido: Request) => {
   const cors = cabecalhosCors(pedido.headers.get('Origin') ?? '');
   const responder = (status: number, corpo: Record<string, unknown>) => new Response(JSON.stringify(corpo), {
@@ -76,14 +85,15 @@ Deno.serve(async (pedido: Request) => {
   if (pedido.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (pedido.method !== 'POST') return responder(405, { erro: 'método não permitido' });
 
-  const env = (k: string) => Deno.env.get(k) ?? '';
-  if (!env('VAPID_PUBLICA') || !env('VAPID_PRIVADA') || !env('SUPABASE_SERVICE_ROLE_KEY')) {
-    return responder(500, { erro: 'função mal configurada' });
-  }
-  webpush.setVapidDetails(env('VAPID_CONTACTO') || 'mailto:suporte@mealheiroapp.pt', env('VAPID_PUBLICA'), env('VAPID_PRIVADA'));
-  const admin = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), {
+  const sistema = (k: string) => Deno.env.get(k) ?? '';
+  if (!sistema('SUPABASE_SERVICE_ROLE_KEY')) return responder(500, { erro: 'função mal configurada' });
+  const admin = createClient(sistema('SUPABASE_URL'), sistema('SUPABASE_SERVICE_ROLE_KEY'), {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
+  const cofre = await chavesDoCofre(admin);
+  const env = (k: string) => sistema(k) || cofre[k] || '';
+  if (!env('VAPID_PUBLICA') || !env('VAPID_PRIVADA')) return responder(500, { erro: 'função mal configurada' });
+  webpush.setVapidDetails(env('VAPID_CONTACTO') || 'mailto:suporte@mealheiroapp.pt', env('VAPID_PUBLICA'), env('VAPID_PRIVADA'));
   const corpo = await pedido.json().catch(() => ({}));
 
   // Teste pedido pela app: só as inscrições de quem pede.

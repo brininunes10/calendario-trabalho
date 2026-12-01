@@ -321,3 +321,17 @@ create policy apagar on public.lembretes for delete to authenticated using (user
 
 alter table public.lembretes_enviados enable row level security;
 revoke all on public.lembretes_enviados from public, anon, authenticated;
+
+-- Chaves da função "lembretes" guardadas no Vault (VAPID_PUBLICA, VAPID_PRIVADA, VAPID_CONTACTO,
+-- LEMBRETES_SEGREDO). Só a chave de serviço (a função) as pode ler.
+create or replace function public.lembretes_segredos()
+returns table (nome text, valor text)
+language sql
+security definer
+set search_path = ''
+as $$
+  select name::text, decrypted_secret::text from vault.decrypted_secrets
+  where name in ('VAPID_PUBLICA', 'VAPID_PRIVADA', 'VAPID_CONTACTO', 'LEMBRETES_SEGREDO');
+$$;
+revoke all on function public.lembretes_segredos() from public, anon, authenticated;
+grant execute on function public.lembretes_segredos() to service_role;

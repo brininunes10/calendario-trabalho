@@ -9,6 +9,11 @@ const schema = readFileSync(new URL('../supabase/schema.sql', import.meta.url), 
 const STUBS = `
 create role authenticated nologin;
 create role anon nologin;
+create role service_role nologin;
+
+-- Vault (só a vista das chaves decifradas, para a função lembretes_segredos).
+create schema vault;
+create table vault.decrypted_secrets (name text primary key, decrypted_secret text);
 
 create schema auth;
 create function auth.uid() returns uuid language sql stable
@@ -326,4 +331,24 @@ test('base com linhas de uma conta já apagada à mão: o esquema corre na mesma
   expect((await velha.query(`select count(*)::int n from public.dias`)).rows).toEqual([{ n: 1 }]);
   expect((await velha.query(`select conname from pg_constraint where conname = 'dias_user_fk'`)).rows).toHaveLength(1);
   await velha.close();
+});
+
+test('lembretes: cada conta só vê as suas inscrições; as chaves do Vault só a função de serviço lê', async () => {
+  const A = '11111111-1111-4111-8111-111111111111';
+  const B = '22222222-2222-4222-8222-222222222222';
+  await db.exec(`insert into vault.decrypted_secrets values ('VAPID_PRIVADA', 'segredo'), ('OUTRA', 'x') on conflict do nothing`);
+  const como = async (uid, sql) => {
+    await db.exec(`set role authenticated; select set_config('teste.uid', '${uid}', false);`);
+    try { return await db.query(sql); } finally { await db.exec('reset role'); }
+  };
+  await como(A, `insert into public.lembretes (endpoint, p256dh, auth) values ('https://push/a', 'p', 'a')`);
+  expect((await como(B, 'select * from public.lembretes')).rows).toHaveLength(0);
+  expect((await como(A, 'select recibo, recibo_dia, transitadas, ferias from public.lembretes')).rows).toEqual([{ recibo: true, recibo_dia: 20, transitadas: true, ferias: true }]);
+  await expect(como(A, `insert into public.lembretes (user_id, endpoint, p256dh, auth) values ('${B}', 'https://push/b', 'p', 'a')`)).rejects.toThrow();
+  await expect(como(A, 'select * from public.lembretes_enviados')).rejects.toThrow();
+  await expect(como(A, 'select * from public.lembretes_segredos()')).rejects.toThrow();
+  await db.exec('set role service_role');
+  try {
+    expect((await db.query('select * from public.lembretes_segredos()')).rows).toEqual([{ nome: 'VAPID_PRIVADA', valor: 'segredo' }]);
+  } finally { await db.exec('reset role'); }
 });
