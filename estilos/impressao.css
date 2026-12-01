@@ -19,6 +19,11 @@
 
   .imp-recibo { margin-bottom: 8pt; break-inside: avoid; }
   .imp-recibo p { margin: 1pt 0; }
+  .imp-banco { margin-bottom: 10pt; break-inside: avoid; }
+  .imp-banco table { width: 100%; border-collapse: collapse; margin-top: 4pt; font-variant-numeric: tabular-nums; }
+  .imp-banco th, .imp-banco td { text-align: left; padding: 2pt 6pt 2pt 0; border-bottom: .5pt solid #bbb; vertical-align: top; }
+  .imp-banco td:nth-child(2) { white-space: nowrap; font-weight: 600; }
+  .imp-banco tfoot th, .imp-banco tfoot td { border-bottom: none; font-weight: 700; }
 
   /* Uma nota longa pode continuar na página seguinte; o título nunca fica sozinho no fim da página. */
   .imp-nota { border-top: .5pt solid #888; padding: 8pt 0; }

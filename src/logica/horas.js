@@ -19,21 +19,31 @@ function diferencas(nota, entrada, saida) {
   };
 }
 
+// Conta de uma nota: null se não entra (tipo que não conta ou sem horas); { semHorario: true } se o
+// ano não tem horário; senão { saldo, consulta } em minutos (saldo com sinal; consulta à parte).
+export function minutosDaNota(n, ctx) {
+  if (!CONTAM.has(n.tipo) || (!n.hora_entrada && !n.hora_saida)) return null;
+  const cfg = configAno(Number(n.data.slice(0, 4)), ctx);
+  const entrada = minutos(cfg.hora_entrada);
+  const saida = minutos(cfg.hora_saida);
+  if (entrada == null || saida == null) return { semHorario: true };
+  const { fora, aMais } = diferencas(n, entrada, saida);
+  if (n.tipo === 'consulta') return { saldo: 0, consulta: fora };
+  return { saldo: n.tipo === 'horas_a_mais' ? aMais : -fora, consulta: 0 };
+}
+
 // notas: as atuais (lerNotas), de qualquer mês ou ano. ctx: para o horário de cada ano.
 // contadas: notas que entraram nas contas; semHorario: notas que contariam mas o ano não tem horário.
 export function bancoDeHoras(notas, ctx) {
   const r = { mais: 0, menos: 0, saldo: 0, consultas: 0, contadas: 0, semHorario: 0 };
   for (const n of notas) {
-    if (!CONTAM.has(n.tipo) || (!n.hora_entrada && !n.hora_saida)) continue;
-    const cfg = configAno(Number(n.data.slice(0, 4)), ctx);
-    const entrada = minutos(cfg.hora_entrada);
-    const saida = minutos(cfg.hora_saida);
-    if (entrada == null || saida == null) { r.semHorario++; continue; }
-    const { fora, aMais } = diferencas(n, entrada, saida);
-    if (n.tipo === 'consulta') r.consultas += fora;
-    else if (n.tipo === 'horas_a_mais') r.mais += aMais;
-    else r.menos += fora;
-    if (fora || aMais) r.contadas++;
+    const m = minutosDaNota(n, ctx);
+    if (!m) continue;
+    if (m.semHorario) { r.semHorario++; continue; }
+    if (m.saldo > 0) r.mais += m.saldo;
+    else r.menos -= m.saldo;
+    r.consultas += m.consulta;
+    if (m.saldo || m.consulta) r.contadas++;
   }
   r.saldo = r.mais - r.menos;
   return r;
