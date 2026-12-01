@@ -82,7 +82,11 @@ test('barra lateral (computador) mostra a atribuição; no telemóvel Mês não'
   }
 });
 
-test('Definições › Sobre: atribuição e versão, sem comentários quando não há contacto', async ({ page }) => {
+test('Definições › Sobre: atribuição, versão e Privacidade; sem comentários quando não há contacto', async ({ page }) => {
+  await page.route('**/config.js', (r) => r.fulfill({
+    contentType: 'text/javascript',
+    body: "export const CONFIG_PADRAO = { url: 'https://exemplo.supabase.co', chave: 'sb_publishable_x', contacto: '' };",
+  }));
   await page.goto(DEMO);
   await page.locator('a[data-secao="definicoes"]:visible').click();
   const sobre = page.getByRole('region', { name: 'Sobre' });
@@ -90,6 +94,7 @@ test('Definições › Sobre: atribuição e versão, sem comentários quando n�
   await verificarLigacao(sobre.getByRole('link', { name: NOME }));
   await expect(sobre).toContainText('Versão');
   await expect(sobre).toContainText('1.0.0');
+  await expect(sobre.getByRole('link', { name: 'Privacidade' })).toHaveAttribute('href', 'privacidade.html');
   await expect(sobre.getByRole('link', { name: 'Comentários e sugestões' })).toHaveCount(0);
   expect(await contraste(page, '.mealheiro-sobre span')).toBeGreaterThanOrEqual(4.5);
 });

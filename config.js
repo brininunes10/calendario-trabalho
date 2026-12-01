@@ -10,5 +10,5 @@ export const CONFIG_PADRAO = {
   url: 'https://tgduczwlkwriqymlyohe.supabase.co',
   chave: 'sb_publishable_xqoRRIbQ-VbPJjRGk_e8cg_N4QdFy_D',
   // E-mail para «Comentários e sugestões» em Definições › Sobre. Vazio: a ligação não aparece.
-  contacto: '',
+  contacto: 'suporte@mealheiroapp.pt',
 };

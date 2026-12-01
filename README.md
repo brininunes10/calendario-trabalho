@@ -17,7 +17,8 @@ Em **Definições** → **Conta**, cada pessoa pode **exportar os seus dados** (
 ## Privacidade
 
 - Este repositório não tem dados pessoais nem chaves secretas: só o endereço do projeto e a chave publicável (pública por desenho), em `config.js`.
-- Os dados ficam no projeto Supabase de quem gere a app, com regras que só deixam cada conta ver os seus. Quem gere o projeto consegue vê-los no painel; o ecrã **Criar conta** avisa disto e diz que se pode exportar ou apagar a conta nas Definições.
+- O aviso de privacidade para quem usa a app está em [`privacidade.html`](https://calendario.mealheiroapp.pt/privacidade.html), ligado a partir de **Criar conta** e de **Definições** → **Sobre**. O contacto (`contacto` em `config.js`) é o mesmo de **Comentários e sugestões**.
+- Os dados ficam no projeto Supabase de quem gere a app (região da UE), com regras que só deixam cada conta ver os seus. Quem gere o projeto tem acesso técnico ao painel; pode exportar-se ou apagar-se a conta nas Definições.
 - A Edge Function `apagar-conta` usa a chave de serviço que o Supabase lhe dá no servidor; essa chave nunca está na app nem no repositório. A função só apaga a conta da sessão que a chama.
 - O projeto por omissão está definido em `config.js` (só a chave publicável, `sb_publishable_…`; nunca a secreta nem a `service_role`), por isso o endereço simples da app funciona sem mais nada. A ligação `#config=…` é opcional, para um projeto diferente; o que ficar guardado no aparelho tem prioridade.
 - Os testes usam apenas dados inventados.

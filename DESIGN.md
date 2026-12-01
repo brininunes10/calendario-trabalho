@@ -139,6 +139,7 @@ Modo escuro
 - Toque num dia: `transform: scale(.96)` em 100 ms.
 - `prefers-reduced-motion: reduce` → sem deslocações nem escalas; só mudanças de opacidade instantâneas.
 - Sem animações de entrada na carga, nada que atrase a leitura.
+- Exceção: a página `privacidade.html` (fora da app) tem as animações da página de privacidade do Mealheiro (secções a entrar ao deslizar, barra de leitura, vistos a desenhar-se, pontos no caminho dos dados), com tudo parado em `prefers-reduced-motion: reduce`. Pedido de 30/11/2026.
 
 ## 9. Componentes
 
