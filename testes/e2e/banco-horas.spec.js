@@ -94,3 +94,42 @@ test('PDF das notas: banco de horas por mês, total e o que cada nota conta', as
   await expect(banco.locator('tfoot')).toContainText('Total+30 min');
   await expect(banco.locator('tfoot')).toContainText('consultas: 5 h, à parte');
 });
+
+test('trabalho no almoço: atalho no dia, tempo do ano já escolhido e soma ao banco de horas', async ({ page }) => {
+  await abrir(page);
+  await expect(page.locator('.resumo .banco b')).toHaveText('+30 min');
+  await page.locator('.grelha button.dia[aria-label^="16 de novembro,"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Trabalhei no almoço' }).click();
+  const nota = page.getByRole('dialog', { name: 'Nova nota' });
+  await expect(nota.getByRole('radio', { name: 'Trabalho no almoço' })).toBeChecked();
+  const tempo = nota.getByLabel('Quanto tempo trabalhou no almoço');
+  await expect(tempo).toHaveValue('90'); // o almoço do ano (Definições)
+  await tempo.selectOption({ label: '45 min' });
+  await nota.getByRole('button', { name: 'Guardar' }).click();
+  await expect(nota).toHaveCount(0);
+  await expect(page.locator('.resumo .banco b')).toHaveText('+1 h 15');
+  await expect(page.locator('.resumo .banco-detalhe')).toContainText('45 min no almoço');
+  await expect(page.locator('.notas-mes')).toContainText('Trabalho no almoço · 45 min no almoço');
+
+  // Outro tipo esconde o campo.
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.locator('.grelha button.dia[aria-label^="17 de novembro,"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Nova nota' }).click();
+  const outra = page.getByRole('dialog', { name: 'Nova nota' });
+  await expect(outra.getByLabel('Quanto tempo trabalhou no almoço')).toBeHidden();
+  await outra.getByRole('radio', { name: 'Trabalho no almoço' }).check();
+  await expect(outra.getByLabel('Quanto tempo trabalhou no almoço')).toBeVisible();
+});
+
+test('Definições: o almoço do ano guarda-se com o horário', async ({ page }) => {
+  await abrir(page);
+  await irParaDefinicoes(page);
+  const form = page.locator('.def-ano-form');
+  await expect(form.getByLabel('Almoço', { exact: true })).toHaveValue('90');
+  await form.getByLabel('Almoço', { exact: true }).selectOption({ label: '1 h' });
+  await form.getByRole('button', { name: 'Guardar' }).click();
+  await expect(form.locator('.def-estado')).toHaveText('Guardado.');
+  const linha = await page.evaluate(async () => (await (await import('/src/app.js')).estado.local.ler('anos')).find((a) => a.ano === 2026));
+  expect(linha.almoco_min).toBe(60);
+});

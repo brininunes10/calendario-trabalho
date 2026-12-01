@@ -22,6 +22,7 @@ export function propostaAno(ano, ctx, hoje) {
     concelho: anterior.concelho ?? null,
     hora_entrada: anterior.hora_entrada ?? null,
     hora_saida: anterior.hora_saida ?? null,
+    almoco_min: anterior.almoco_min ?? null,
   };
 }
 

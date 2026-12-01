@@ -67,12 +67,20 @@ test('pessoasUsadas sem repetidos, ordem alfabética pt', () => {
   ])).toEqual(['Ana', 'Chefia', 'Óscar', 'Pedro']);
 });
 
-test('CSV com BOM, ; e aspas', () => expect(notasCsv([{data:'2026-11-05', tipo:'consulta', hora_entrada:null, hora_saida:'15:30', pessoa:'Chefia; turno "A"', texto:'linha1\nlinha2', versoes:2, criada_em:'2026-11-05T15:40:00Z'}])).toBe('﻿Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em\r\n2026-11-05;Consulta;;15:30;"Chefia; turno ""A""";"linha1\nlinha2";2;05/11/2026 15:40\r\n'));
+test('CSV com BOM, ; e aspas', () => expect(notasCsv([{data:'2026-11-05', tipo:'consulta', hora_entrada:null, hora_saida:'15:30', pessoa:'Chefia; turno "A"', texto:'linha1\nlinha2', versoes:2, criada_em:'2026-11-05T15:40:00Z'}])).toBe('﻿Data;Tipo;Entrada;Saída;Minutos no almoço;Quem;Texto;Versões;Criada em\r\n2026-11-05;Consulta;;15:30;;"Chefia; turno ""A""";"linha1\nlinha2";2;05/11/2026 15:40\r\n'));
 
 test('CSV: hora de Lisboa no verão, horas do servidor e fórmulas desligadas', () => {
   const csv = notasCsv([{ data: '2026-07-01', tipo: 'indicacao_chefia', hora_entrada: '09:15:00', hora_saida: null, pessoa: null, texto: '=SOMA(A1)', versoes: 1, criada_em: '2026-07-01T23:30:00+00:00' }]);
-  expect(csv.split('\r\n')[1]).toBe("2026-07-01;Indicação da chefia;09:15;;;'=SOMA(A1);1;02/07/2026 00:30");
+  expect(csv.split('\r\n')[1]).toBe("2026-07-01;Indicação da chefia;09:15;;;;'=SOMA(A1);1;02/07/2026 00:30");
   const outros = notasCsv([{ data: '2026-07-01', tipo: 'outro', pessoa: '@chefia', texto: '-15 min; +351 900', versoes: 1, criada_em: null }]);
-  expect(outros.split('\r\n')[1]).toBe(`2026-07-01;Outro;;;'@chefia;"-15 min; +351 900";1;`);
-  expect(notasCsv([])).toBe('﻿Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em\r\n');
+  expect(outros.split('\r\n')[1]).toBe(`2026-07-01;Outro;;;;'@chefia;"-15 min; +351 900";1;`);
+  expect(notasCsv([])).toBe('﻿Data;Tipo;Entrada;Saída;Minutos no almoço;Quem;Texto;Versões;Criada em\r\n');
+});
+
+test('trabalho no almoço: horas da nota e coluna do CSV', async () => {
+  const { horasDaNota } = await import('../src/logica/notas.js');
+  expect(horasDaNota({ tipo: 'almoco', minutos: 90, hora_entrada: null, hora_saida: null })).toEqual(['1 h 30 no almoço']);
+  expect(horasDaNota({ tipo: 'consulta', minutos: 90, hora_saida: '15:30:00' })).toEqual(['Saída 15:30']);
+  expect(notasCsv([{ data: '2026-11-05', tipo: 'almoco', minutos: 45, versoes: 1, criada_em: '2026-11-05T13:40:00Z' }]))
+    .toContain('2026-11-05;Trabalho no almoço;;;45;;;1;');
 });

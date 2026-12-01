@@ -64,7 +64,10 @@ export function abrirDia(data) {
     <section class="dia-notas" aria-labelledby="dia-notas-titulo">
       <h3 id="dia-notas-titulo">Notas do dia</h3>
       <div class="lista"></div>
-      <button type="button" class="botao-sec nova-nota">Nova nota</button>
+      <div class="dia-notas-botoes">
+        <button type="button" class="botao-sec nova-nota">Nova nota</button>
+        <button type="button" class="botao-sec nota-almoco">Trabalhei no almoço</button>
+      </div>
     </section>`;
 
   const estadoTxt = corpo.querySelector('.dia-estado');
@@ -170,6 +173,7 @@ export function abrirDia(data) {
   });
 
   corpo.querySelector('.nova-nota').addEventListener('click', () => abrirNota(null, { data }));
+  corpo.querySelector('.nota-almoco').addEventListener('click', () => abrirNota(null, { data, tipo: 'almoco' }));
 
   const parar = estado.sync.aoMudar(agendar);
   const celula = () => document.querySelector(`.grelha [data-data="${data}"]`);

@@ -1,7 +1,7 @@
 // Peças partilhadas pelos ecrãs do mês, do dia e do recibo.
 
 import { estado } from '../app.js';
-import { notasAtuais, TIPOS_NOTA } from '../logica/notas.js';
+import { notasAtuais, TIPOS_NOTA, horasDaNota } from '../logica/notas.js';
 import { formatoHoras } from '../logica/horas.js';
 import { nomeMes, diaEMes, euros } from '../logica/formato.js';
 import { abrirNota } from './nota.js';
@@ -64,7 +64,7 @@ export function cartaoNota(n, { detalhe = false } = {}) {
   b.type = 'button';
   b.className = 'nota';
   const [, m, d] = n.data.split('-').map(Number);
-  const horas = [n.hora_entrada && `Entrada ${n.hora_entrada.slice(0, 5)}`, n.hora_saida && `Saída ${n.hora_saida.slice(0, 5)}`].filter(Boolean);
+  const horas = horasDaNota(n);
   // O nome vai isolado (<bdi>): um nome em árabe ou hebraico não troca a ordem do resto da linha.
   const meta = [n.pessoa && `<bdi>${esc(n.pessoa)}</bdi>`, n.anexos && (n.anexos === 1 ? '1 anexo' : `${n.anexos} anexos`), n.porEnviar && 'por enviar'].filter(Boolean);
   const registo = detalhe
@@ -91,6 +91,7 @@ export function linhaBanco(b, rotulo) {
   }
   const partes = [
     b.mais && `${formatoHoras(b.mais)} a mais`,
+    b.almoco && `${formatoHoras(b.almoco)} no almoço`,
     b.menos && `${formatoHoras(b.menos)} em saídas e entradas fora de horas`,
     b.consultas && `consultas: ${formatoHoras(b.consultas)}, à parte`,
   ].filter(Boolean);

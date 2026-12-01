@@ -15,7 +15,9 @@
 /* Horário normal (banco de horas): entrada e saída lado a lado, também no telemóvel. */
 .def-horario { border: 0; padding: 0; min-width: 0; }
 .def-horario legend { padding: 0; margin-bottom: 6px; font-size: 15px; font-weight: 600; }
-.def-horario .def-grelha { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.def-horario .def-grelha { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: 12px; }
+.def-horario .def-almoco { grid-column: 1 / -1; }
+.def-horario select { width: 100%; }
 .def-horario .campo { margin-bottom: 0; }
 .def-horario .campo label { font-weight: 500; color: var(--ink-2); }
 .def-ano .caixa { margin: -4px 0 12px; }

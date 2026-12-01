@@ -1,11 +1,14 @@
 // Notas: só se acrescentam versões. A atual é a de número mais alto; as que ainda
 // não chegaram ao servidor (sem número) vêm depois, pela hora do aparelho.
 
+import { formatoHoras } from './horas.js';
+
 export const TIPOS_NOTA = {
   saida_antecipada: 'Saída antecipada',
   entrada_tardia: 'Entrada tardia',
   consulta: 'Consulta',
   horas_a_mais: 'Horas a mais',
+  almoco: 'Trabalho no almoço',
   indicacao_chefia: 'Indicação da chefia',
   outro: 'Outro',
 };
@@ -53,6 +56,7 @@ export function notasAtuais(notas, versoes, { mes, pessoa, tipo, texto, arquivad
       tipo: a.tipo,
       hora_entrada: a.hora_entrada ?? null,
       hora_saida: a.hora_saida ?? null,
+      minutos: a.minutos ?? null,
       pessoa: a.pessoa ?? null,
       texto: a.texto ?? '',
       arquivada: !!a.arquivada,
@@ -97,14 +101,25 @@ function celula(valor) {
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// "Entrada 09:00", "Saída 18:00" e, no trabalho no almoço, "45 min no almoço": o que se mostra ao lado do tipo.
+export function horasDaNota(n) {
+  const hhmm = (t) => (t ? String(t).slice(0, 5) : '');
+  return [
+    hhmm(n.hora_entrada) && `Entrada ${hhmm(n.hora_entrada)}`,
+    hhmm(n.hora_saida) && `Saída ${hhmm(n.hora_saida)}`,
+    n.tipo === 'almoco' && n.minutos > 0 && `${formatoHoras(n.minutos)} no almoço`,
+  ].filter(Boolean);
+}
+
 export function notasCsv(lista) {
-  const linhas = [['Data', 'Tipo', 'Entrada', 'Saída', 'Quem', 'Texto', 'Versões', 'Criada em']];
+  const linhas = [['Data', 'Tipo', 'Entrada', 'Saída', 'Minutos no almoço', 'Quem', 'Texto', 'Versões', 'Criada em']];
   for (const n of lista) {
     linhas.push([
       n.data,
       TIPOS_NOTA[n.tipo] ?? n.tipo,
       (n.hora_entrada ?? '').slice(0, 5),
       (n.hora_saida ?? '').slice(0, 5),
+      n.tipo === 'almoco' && n.minutos > 0 ? n.minutos : '',
       semFormula(n.pessoa ?? ''),
       semFormula(n.texto ?? ''),
       n.versoes,

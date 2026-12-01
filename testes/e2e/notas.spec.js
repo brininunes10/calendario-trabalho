@@ -292,7 +292,7 @@ test('filtros por mês, pessoa, tipo e texto; exportar CSV e PDF', async ({ page
   expect(descarga.suggestedFilename()).toBe('Calendario-notas-2026-11.csv');
   const texto = await readFile(await descarga.path(), 'utf8');
   expect(texto.charCodeAt(0)).toBe(0xFEFF);
-  expect(texto).toContain('Data;Tipo;Entrada;Saída;Quem;Texto;Versões;Criada em');
+  expect(texto).toContain('Data;Tipo;Entrada;Saída;Minutos no almoço;Quem;Texto;Versões;Criada em');
   expect(texto.split('\r\n').filter(Boolean)).toHaveLength(5);
 
   // PDF: vista de impressão e window.print().
