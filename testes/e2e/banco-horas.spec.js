@@ -67,3 +67,30 @@ test('Definições: horário normal valida e guarda; sem horário, o Mês convid
   await page.locator('.resumo .ir-horario').click();
   await expect(page.locator('.def-ano-form').getByLabel('Entrada', { exact: true })).toBeFocused();
 });
+
+test('PDF das notas: banco de horas por mês, total e o que cada nota conta', async ({ page }) => {
+  await abrir(page);
+  await page.locator('a[data-secao="notas"]:visible').click();
+  await expect(page.locator('.notas-ecra .lista .nota')).toHaveCount(4);
+  await page.evaluate(() => { globalThis.__impressoes = 0; window.print = () => { globalThis.__impressoes++; }; });
+  // Só as notas da chefia à vista: o banco de horas conta na mesma todas as do mês.
+  await page.getByLabel('Pessoa').selectOption('Chefia de exemplo');
+  await page.getByLabel('Incluir banco de horas').check();
+  await page.getByRole('button', { name: 'Imprimir ou guardar PDF' }).click();
+  await expect.poll(() => page.evaluate(() => globalThis.__impressoes)).toBe(1);
+  const banco = page.locator('.impressao .imp-banco');
+  await expect(banco).toContainText('Horário normal: 2026: 09:00–18:00');
+  await expect(banco.locator('tbody tr')).toHaveCount(1);
+  await expect(banco.locator('tbody tr')).toContainText('novembro de 2026+30 min1 h 30 a mais · 1 h em saídas e entradas fora de horas · consultas: 2 h 30, à parte');
+  await expect(page.locator('.impressao .imp-nota h3').filter({ hasText: 'Saída antecipada' })).toContainText('banco de horas: −1 h');
+
+  // Todos os meses: junho e novembro, com o total.
+  await page.evaluate(() => dispatchEvent(new Event('afterprint')));
+  await page.getByLabel('Pessoa').selectOption('');
+  await page.getByLabel('Mês', { exact: true }).selectOption({ label: 'Todos os meses' });
+  await page.getByRole('button', { name: 'Imprimir ou guardar PDF' }).click();
+  await expect.poll(() => page.evaluate(() => globalThis.__impressoes)).toBe(2);
+  await expect(banco.locator('tbody tr')).toHaveCount(2);
+  await expect(banco.locator('tfoot')).toContainText('Total+30 min');
+  await expect(banco.locator('tfoot')).toContainText('consultas: 5 h, à parte');
+});

@@ -5,6 +5,7 @@ import { estado } from '../app.js';
 import { notasAtuais, pessoasUsadas, notasCsv, historico, TIPOS_NOTA } from '../logica/notas.js';
 import { totaisMes, comparacaoRecibo } from '../logica/totais.js';
 import { configAno } from '../logica/dias.js';
+import { bancoDeHoras, minutosDaNota, formatoHoras } from '../logica/horas.js';
 import { nomeMes, dataLonga } from '../logica/formato.js';
 import { fraseRecibo } from './mes.js';
 import { abrirNota, htmlHistorico, tamanho } from './nota.js';
@@ -18,7 +19,7 @@ const semTags = (html) => { const d = document.createElement('div'); d.innerHTML
 let filtros = null;
 
 export function mostrarNotas(el, { mes = null } = {}) {
-  filtros ??= { mes: estado.hoje().slice(0, 7), pessoa: '', tipo: '', texto: '', arquivadas: false, historico: false, recibo: false };
+  filtros ??= { mes: estado.hoje().slice(0, 7), pessoa: '', tipo: '', texto: '', arquivadas: false, historico: false, recibo: false, banco: false };
   // Vindo de "Ver as N notas de …" no Mês: só o filtro do mês, para as N estarem todas à vista.
   if (mes) Object.assign(filtros, { mes, pessoa: '', tipo: '', texto: '', arquivadas: false });
   el.innerHTML = `<div class="notas-ecra" data-pronta="não">
@@ -44,6 +45,7 @@ export function mostrarNotas(el, { mes = null } = {}) {
         <fieldset class="exportar-opcoes"><legend>No PDF</legend>
           <label class="caixa"><input type="checkbox" id="exp-historico"> Incluir histórico</label>
           <label class="caixa"><input type="checkbox" id="exp-recibo"> Incluir comparação com o recibo</label>
+          <label class="caixa"><input type="checkbox" id="exp-banco"> Incluir banco de horas</label>
         </fieldset>
       </section>
     </div>
@@ -65,6 +67,7 @@ export function mostrarNotas(el, { mes = null } = {}) {
   campoArq.checked = filtros.arquivadas;
   $('#exp-historico').checked = filtros.historico;
   $('#exp-recibo').checked = filtros.recibo;
+  $('#exp-banco').checked = !!filtros.banco;
 
   const ligar = (campo, chave, evento = 'change', ler = (c) => c.value) => campo.addEventListener(evento, () => { filtros[chave] = ler(campo); agendar(); });
   ligar(campoTexto, 'texto', 'input');
@@ -74,6 +77,7 @@ export function mostrarNotas(el, { mes = null } = {}) {
   ligar(campoArq, 'arquivadas', 'change', (c) => c.checked);
   $('#exp-historico').addEventListener('change', (e) => { filtros.historico = e.target.checked; });
   $('#exp-recibo').addEventListener('change', (e) => { filtros.recibo = e.target.checked; });
+  $('#exp-banco').addEventListener('change', (e) => { filtros.banco = e.target.checked; });
   $('.nova-nota').addEventListener('click', () => abrirNota(null));
 
   let ultimo = null; // { lista, tabelas } do último desenho, para exportar o que está à vista
@@ -166,7 +170,7 @@ function textoFiltros(f) {
 }
 
 async function exportarPdf({ lista, tabelas }, f) {
-  const ctx = f.recibo ? await estado.ctx() : null;
+  const ctx = f.recibo || f.banco ? await estado.ctx() : null;
   const comNotas = [...new Set(lista.map((x) => x.data.slice(0, 7)))].sort();
   // Todos os meses do período (também os sem notas), do primeiro ao último com notas.
   const meses = f.mes ? [f.mes] : [];
@@ -181,7 +185,7 @@ async function exportarPdf({ lista, tabelas }, f) {
   const periodo = f.mes ? nomeDoMes(f.mes) : (meses.length ? `todos os meses (${nomeDoMes(meses[0])} a ${nomeDoMes(meses.at(-1))})` : 'todos os meses');
 
   let recibos = '';
-  if (ctx) {
+  if (f.recibo) {
     // Meses antes da data de início do ano não contam (diriam "0 dias").
     const contam = meses.filter((chave) => chave >= configAno(Number(chave.slice(0, 4)), ctx).inicio.slice(0, 7));
     recibos = `<section class="imp-recibos"><h2>Comparação com o recibo</h2>${contam.map((chave) => {
@@ -196,14 +200,43 @@ async function exportarPdf({ lista, tabelas }, f) {
     }).join('')}</section>`;
   }
 
+  // Banco de horas: conta todas as notas do período (não arquivadas), mesmo as que os filtros escondem.
+  let banco = '';
+  if (f.banco) {
+    const doMes = (chave) => notasAtuais(tabelas.notas, tabelas.versoes, { mes: chave });
+    const linhas = meses.map((chave) => ({ chave, b: bancoDeHoras(doMes(chave), ctx) }))
+      .filter(({ b }) => b.contadas || b.consultas || b.semHorario);
+    const total = bancoDeHoras(meses.flatMap(doMes), ctx);
+    const anos = [...new Set(meses.map((k) => Number(k.slice(0, 4))))];
+    const horario = anos.map((a) => {
+      const c = configAno(a, ctx);
+      return c.hora_entrada && c.hora_saida ? `${a}: ${c.hora_entrada.slice(0, 5)}–${c.hora_saida.slice(0, 5)}` : `${a}: sem horário (não se conta)`;
+    }).join(' · ');
+    const detalhe = (b) => [
+      b.mais && `${formatoHoras(b.mais)} a mais`,
+      b.menos && `${formatoHoras(b.menos)} em saídas e entradas fora de horas`,
+      b.consultas && `consultas: ${formatoHoras(b.consultas)}, à parte`,
+      b.semHorario && `${b.semHorario === 1 ? '1 nota' : `${b.semHorario} notas`} por contar (sem horário)`,
+    ].filter(Boolean).join(' · ');
+    banco = `<section class="imp-banco"><h2>Banco de horas</h2>
+      <p>Horário normal: ${esc(horario)}. Saídas antecipadas e entradas tardias descontam; as notas «Horas a mais» somam; as consultas ficam à parte. Contam todas as notas do período, mesmo as que os filtros escondem.</p>
+      ${linhas.length ? `<table><thead><tr><th scope="col">Mês</th><th scope="col">Saldo</th><th scope="col">Detalhe</th></tr></thead><tbody>${linhas.map(({ chave, b }) => `<tr><td>${esc(nomeDoMes(chave))}</td><td>${esc(formatoHoras(b.saldo, { sinal: true }))}</td><td>${esc(detalhe(b))}</td></tr>`).join('')}</tbody>
+        ${linhas.length > 1 ? `<tfoot><tr><th scope="row">Total</th><td>${esc(formatoHoras(total.saldo, { sinal: true }))}</td><td>${esc(detalhe(total))}</td></tr></tfoot>` : ''}</table>`
+        : '<p>Sem notas com horas neste período.</p>'}
+    </section>`;
+  }
+
   const notasHtml = lista.map((x) => {
     const vs = historico(tabelas.versoes.filter((v) => v.nota_id === x.id));
     const anexos = tabelas.anexos.filter((a) => a.nota_id === x.id);
     const ocultos = new Set(x.anexos_ocultos);
     const horas = [x.hora_entrada && `Entrada ${x.hora_entrada.slice(0, 5)}`, x.hora_saida && `Saída ${x.hora_saida.slice(0, 5)}`].filter(Boolean);
     const quando = (a) => a.criado_em ?? a.criado_no_aparelho;
+    // Com o banco de horas: o que esta nota conta (arquivadas não contam).
+    const m = f.banco && !x.arquivada ? minutosDaNota(x, ctx) : null;
+    const conta = !m || m.semHorario ? '' : m.consulta ? `consulta: ${formatoHoras(m.consulta)}, à parte` : m.saldo ? `banco de horas: ${formatoHoras(m.saldo, { sinal: true })}` : '';
     return `<article class="imp-nota">
-      <h3>${esc(dataLonga(x.data))} · ${esc([TIPOS_NOTA[x.tipo], ...horas].join(' · '))}${x.arquivada ? ' · arquivada' : ''}</h3>
+      <h3>${esc(dataLonga(x.data))} · ${esc([TIPOS_NOTA[x.tipo], ...horas, conta].filter(Boolean).join(' · '))}${x.arquivada ? ' · arquivada' : ''}</h3>
       ${x.pessoa ? `<p><b>Quem autorizou ou pediu:</b> ${esc(x.pessoa)}</p>` : ''}
       ${x.texto ? `<p class="imp-texto">${esc(x.texto)}</p>` : ''}
       <p class="imp-meta">criada a ${esc(dataHora(x.criada_em))}${x.versoes > 1 ? ` · ${x.versoes} versões` : ''}${x.porEnviar ? ' · com alterações por enviar' : ''}</p>
@@ -223,6 +256,7 @@ async function exportarPdf({ lista, tabelas }, f) {
       <p>${esc(contar(lista.length))} · exportado a ${esc(dataHora(new Date().toISOString()))}</p>
     </header>
     ${recibos}
+    ${banco}
     <section class="imp-notas">${notasHtml || '<p>Nenhuma nota com estes filtros.</p>'}</section>`;
   // Depois de imprimir, a vista sai do DOM (não fica uma cópia das notas escondida na página).
   addEventListener('afterprint', () => caixa.remove(), { once: true });

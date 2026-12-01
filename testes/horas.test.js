@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bancoDeHoras, formatoHoras } from '../src/logica/horas.js';
+import { bancoDeHoras, formatoHoras, minutosDaNota } from '../src/logica/horas.js';
 
 const ctx = (horario = { hora_entrada: '09:00:00', hora_saida: '18:00:00' }) => ({
   anos: new Map([[2026, { ano: 2026, inicio: '2026-01-01', dias_ferias: 22, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, ...horario }]]),
@@ -44,5 +44,15 @@ describe('formatoHoras', () => {
     expect(formatoHoras(-90, { sinal: true })).toBe('−1 h 30');
     expect(formatoHoras(30, { sinal: true })).toBe('+30 min');
     expect(formatoHoras(0, { sinal: true })).toBe('0 min');
+  });
+});
+
+describe('minutosDaNota', () => {
+  it('cada nota com o seu contributo', () => {
+    expect(minutosDaNota(nota('saida_antecipada', { hora_saida: '17:00' }), ctx())).toEqual({ saldo: -60, consulta: 0 });
+    expect(minutosDaNota(nota('horas_a_mais', { hora_saida: '19:30' }), ctx())).toEqual({ saldo: 90, consulta: 0 });
+    expect(minutosDaNota(nota('consulta', { hora_saida: '15:30' }), ctx())).toEqual({ saldo: 0, consulta: 150 });
+    expect(minutosDaNota(nota('outro', { hora_saida: '12:00' }), ctx())).toBeNull();
+    expect(minutosDaNota(nota('saida_antecipada', { hora_saida: '17:00' }), ctx({ hora_entrada: null, hora_saida: null }))).toEqual({ semHorario: true });
   });
 });
