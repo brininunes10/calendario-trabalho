@@ -9,7 +9,7 @@ import { bancoDeHoras, minutosDaNota, formatoHoras } from '../logica/horas.js';
 import { nomeMes, dataLonga } from '../logica/formato.js';
 import { fraseRecibo } from './mes.js';
 import { abrirNota, htmlHistorico, tamanho } from './nota.js';
-import { esc, cartaoNota, completarNotas, dataHora } from './util.js';
+import { esc, cartaoNota, completarNotas, dataHora, descarregar } from './util.js';
 
 const nomeDoMes = (chave) => { const [a, m] = chave.split('-').map(Number); return `${nomeMes(m)} de ${a}`; };
 const contar = (k) => (k === 1 ? '1 nota' : `${k} notas`);
@@ -146,17 +146,6 @@ function exportarCsv(lista) {
   descarregar(new Blob([notasCsv(lista)], { type: 'text/csv;charset=utf-8' }), nome);
 }
 
-function descarregar(blob, nome) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nome;
-  a.hidden = true;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 // ---------- PDF (impressão do browser) ----------
 

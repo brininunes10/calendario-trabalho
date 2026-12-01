@@ -97,3 +97,16 @@ export function linhaBanco(b, rotulo) {
   return `<div class="banco"><span>${esc(rotulo)}</span><b>${formatoHoras(b.saldo, { sinal: true })}</b></div>
     <p class="banco-detalhe">${esc(partes.join(' · '))}</p>`;
 }
+
+// Descarrega um Blob com um nome de ficheiro (CSV, .ics…).
+export function descarregar(blob, nome) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nome;
+  a.hidden = true;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

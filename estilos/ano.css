@@ -5,7 +5,7 @@
 .ano-ecra .topo { margin-bottom: 0; }
 .ano-resumo { border-radius: var(--r-painel); padding: 16px; }
 .ano-aviso-lugar:empty { display: none; }
-.ano-nota, .ano-dica { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.ano-nota, .ano-dica, .ano-ajuda { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
 .ano-aviso { font-size: 15px; color: var(--ink); background: var(--card-2); border-radius: 14px; padding: 10px 14px; }
 .ferias { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
 .ferias-linha { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--ink-2); }
@@ -36,6 +36,9 @@
 
 /* Tabela */
 .ano-tabela-bloco { min-width: 0; }
+.ano-exportar { margin-top: 8px; }
+.ano-exportar h2 { font-size: 17px; font-weight: 650; margin-bottom: 2px; }
+.ano-exportar .botao-sec { margin-top: 10px; }
 .ano-rolar {
   overflow-x: auto; border-radius: 14px;
   /* Sombras nas margens mostram que há mais para os lados. */
@@ -71,7 +74,7 @@
   .ano-meses { grid-column: 1; grid-row: 3 / span 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
   .ano-resumo { grid-column: 2; grid-row: 3 / span 3; }
   .ano-ecra .legenda { grid-column: 1; margin-top: 0; }
-  .ano-tabela-bloco { grid-column: 1 / -1; }
+  .ano-tabela-bloco, .ano-exportar { grid-column: 1 / -1; }
   .ano-tabela { min-width: 0; }
 }
 @media (hover: hover) and (pointer: fine) {
