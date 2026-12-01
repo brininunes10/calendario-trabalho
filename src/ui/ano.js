@@ -6,7 +6,8 @@ import { tipoEfetivo, configAno } from '../logica/dias.js';
 import { totaisAno, comparacaoRecibo } from '../logica/totais.js';
 import { comProposta } from '../logica/anos.js';
 import { euros, nomeMes, numeroDias } from '../logica/formato.js';
-import { esc, aparencia, linhaLicenca, linhaBanco, lerNotas } from './util.js';
+import { esc, aparencia, linhaLicenca, linhaBanco, lerNotas, descarregar } from './util.js';
+import { eventosDoAno, icsDoAno } from '../logica/ics.js';
 import { bancoDeHoras } from '../logica/horas.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -28,12 +29,18 @@ export function mostrarAno(el, { ano }) {
     <div class="ano-meses" role="group" aria-label="Meses de ${ano}"></div>
     <ul class="legenda" aria-label="Legenda">
       <li><i class="trabalho"></i>Trabalho</li><li><i class="fer"></i>Férias</li><li><i class="lic"></i>Licença</li>
-      <li><i class="tl"></i>Trabalho na licença</li><li><i class="hol"></i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa"></i>Falta</li>
+      <li><i class="tl"></i>Trabalho na licença</li><li><i class="hol"></i>Feriado</li><li><i class="we"></i>Fim de semana</li><li><i class="fa"></i>Falta</li><li><i class="fer meio"></i>Meio dia</li>
     </ul>
     <section class="ano-tabela-bloco">
       <div class="ano-rolar" role="region" aria-label="Tabela de ${ano}, mês a mês" tabindex="0"></div>
       <p class="ano-nota">"Pagos" e "Diferença" só contam os meses com recibo.</p>
       <p class="ano-dica">Deslize a tabela para ver todas as colunas.</p>
+    </section>
+    <section class="ano-exportar" aria-labelledby="ano-exportar-titulo">
+      <h2 id="ano-exportar-titulo">Levar para o calendário</h2>
+      <p class="ano-ajuda">As férias e as licenças de ${ano} num ficheiro .ics, para o Calendário do iPhone, o Google Calendar ou o Outlook.</p>
+      <button type="button" class="botao-sec exportar-ics">Descarregar férias e licenças (.ics)</button>
+      <p class="ano-ajuda exportar-estado" role="status"></p>
     </section>
   </div>`;
   const raiz = el.querySelector('.ano-ecra');
@@ -41,6 +48,14 @@ export function mostrarAno(el, { ano }) {
   for (const b of el.querySelectorAll('[data-passo]')) {
     b.addEventListener('click', () => irPara('ano', { ano: ano + Number(b.dataset.passo) }));
   }
+  raiz.querySelector('.exportar-ics').addEventListener('click', async () => {
+    const estadoTxt = raiz.querySelector('.exportar-estado');
+    const ctx = comProposta(ano, await estado.ctx(), estado.hoje());
+    const n = eventosDoAno(ano, ctx).length;
+    if (!n) { estadoTxt.textContent = `Não há férias nem licenças em ${ano}.`; return; }
+    descarregar(new Blob([icsDoAno(ano, ctx)], { type: 'text/calendar;charset=utf-8' }), `Calendario-ferias-e-licencas-${ano}.ics`);
+    estadoTxt.textContent = `Ficheiro com ${n === 1 ? '1 evento' : `${n} eventos`}. Abra-o para o juntar ao seu calendário.`;
+  });
   raiz.querySelector('.ano-meses').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-mes]');
     if (b) irPara('mes', { ano, mes: Number(b.dataset.mes.slice(5)) });
