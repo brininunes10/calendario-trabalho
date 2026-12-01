@@ -137,6 +137,11 @@ Modo escuro
 
 - Folhas a abrir e fechar: 220–280 ms, `ease-out`, deslocação curta.
 - Toque num dia: `transform: scale(.96)` em 100 ms.
+- Mudar de mês (setas ou ← →): a grelha nova entra 12 px do lado da seta, com opacidade, em 180 ms `ease-out`. Só no primeiro desenho do mês.
+- Um dia que muda de tipo (gravar ou sincronizar): escala de .9 e opacidade .55 até ao normal, em 200 ms; um redesenho a meio continua a animação.
+- "Descartar as alterações?" desce 6 px e aparece em 160 ms; as mensagens de estado ("Guardado", "Exportado"…) aparecem em 200 ms (só opacidade).
+- Importação do Excel feita: um visto verde que se desenha (420 ms). É o único momento de "festa" da app.
+- Nunca animam: trocar de separador, o ecrã Ano, os números do resumo e a lista de notas ao filtrar (usam-se muitas vezes ou são para ler).
 - `prefers-reduced-motion: reduce` → sem deslocações nem escalas; só mudanças de opacidade instantâneas.
 - Sem animações de entrada na carga, nada que atrase a leitura.
 - Exceção: a página `privacidade.html` (fora da app) tem as animações da página de privacidade do Mealheiro (secções a entrar ao deslizar, barra de leitura, vistos a desenhar-se, pontos no caminho dos dados), com tudo parado em `prefers-reduced-motion: reduce`. Pedido de 30/11/2026.

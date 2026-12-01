@@ -749,7 +749,8 @@ function montarImportar(caixa) {
         return;
       }
       limpar();
-      estadoTexto.textContent = n ? `Importação feita: ${n === 1 ? '1 dia guardado' : `${n} dias guardados`}.` : 'Importação feita: só as definições do ano.';
+      const feito = n ? `Importação feita: ${n === 1 ? '1 dia guardado' : `${n} dias guardados`}.` : 'Importação feita: só as definições do ano.';
+      estadoTexto.innerHTML = `<span class="visto-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>${esc(feito)}`;
       escolher.querySelector('input').focus({ preventScroll: true });
       estado.sincronizar();
     } finally {

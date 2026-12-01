@@ -22,6 +22,9 @@ import { anoNovo, HORA_POR_OMISSAO } from './logica/anos.js';
 import { CONFIG_PADRAO } from '../config.js';
 import { atribuicaoMealheiro } from './ui/mealheiro.js';
 import { dataLonga, nomeMes } from './logica/formato.js';
+import { animarEstados } from './ui/animar.js';
+
+if (typeof document !== 'undefined') animarEstados();
 
 const CONFIG = 'ponto-config';
 const SESSAO = 'ponto-sessao'; // a mesma chave que o remoto.js dá ao supabase-js
