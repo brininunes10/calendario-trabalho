@@ -5,6 +5,7 @@ export const TIPOS_NOTA = {
   saida_antecipada: 'Saída antecipada',
   entrada_tardia: 'Entrada tardia',
   consulta: 'Consulta',
+  horas_a_mais: 'Horas a mais',
   indicacao_chefia: 'Indicação da chefia',
   outro: 'Outro',
 };

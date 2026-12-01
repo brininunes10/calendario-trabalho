@@ -76,6 +76,10 @@ alter table public.pagamentos add column if not exists apagado bool not null def
 -- Sem concelho (null) não se conta feriado municipal.
 alter table public.anos add column if not exists concelho text;
 
+-- Horário normal do ano (banco de horas a partir das notas). Sem horário (null), não se conta.
+alter table public.anos add column if not exists hora_entrada time;
+alter table public.anos add column if not exists hora_saida time;
+
 -- ---------------------------------------------------------------------------
 -- Tabelas só de inserção (registo)
 -- ---------------------------------------------------------------------------
@@ -94,7 +98,7 @@ create table if not exists public.nota_versoes (
   nota_id uuid not null,
   versao int not null default 1,             -- imposta pelo servidor (trigger)
   data date not null,
-  tipo text not null check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro')),
+  tipo text not null check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais')),
   hora_entrada time,
   hora_saida time,
   pessoa text,
@@ -108,6 +112,11 @@ create table if not exists public.nota_versoes (
   -- A versão tem de pertencer à mesma pessoa que a nota.
   foreign key (nota_id, user_id) references public.notas (id, user_id)
 );
+
+-- Tipo "horas_a_mais" (banco de horas): a regra é refeita para chegar também a bases criadas antes.
+alter table public.nota_versoes drop constraint if exists nota_versoes_tipo_check;
+alter table public.nota_versoes add constraint nota_versoes_tipo_check
+  check (tipo in ('saida_antecipada', 'entrada_tardia', 'consulta', 'indicacao_chefia', 'outro', 'horas_a_mais'));
 
 create table if not exists public.anexos (
   id uuid primary key,                       -- gerado no aparelho

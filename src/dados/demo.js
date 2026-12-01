@@ -23,7 +23,7 @@ function dadosIniciais() {
     arquivada: false, anexos_ocultos: [], criada_em, criada_no_aparelho: criada_em, ...campos,
   });
   return {
-    anos: [{ user_id: QUEM, ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, concelho: 'porto', atualizado_em: T0 }],
+    anos: [{ user_id: QUEM, ano: 2026, inicio: '2026-03-02', dias_ferias: 20, ferias_transitadas: 0, valor_diario_cent: 600, carnaval: true, concelho: 'porto', hora_entrada: '09:00', hora_saida: '18:00', atualizado_em: T0 }],
     dias: [
       dia('2026-03-10', 'ferias'), dia('2026-03-11', 'ferias'), dia('2026-03-12', 'ferias'),
       dia('2026-03-20', 'falta'),
@@ -40,6 +40,7 @@ function dadosIniciais() {
       nota('33333333-0000-4000-8000-000000000004', '2026-11-05T16:00:00.000Z'),
       nota('33333333-0000-4000-8000-000000000005', '2026-11-18T09:15:00.000Z'),
       nota('33333333-0000-4000-8000-000000000006', '2026-11-26T17:20:00.000Z'),
+      nota('33333333-0000-4000-8000-000000000007', '2026-11-10T19:35:00.000Z'),
     ],
     nota_versoes: [
       versao('44444444-0000-4000-8000-000000000001', '33333333-0000-4000-8000-000000000001', 1, '2026-03-20T17:05:00.000Z',
@@ -56,6 +57,8 @@ function dadosIniciais() {
         { data: '2026-11-18', tipo: 'indicacao_chefia', pessoa: 'Chefia de exemplo', texto: 'Na próxima semana a entrada é às 8:00 (exemplo).' }),
       versao('44444444-0000-4000-8000-000000000007', '33333333-0000-4000-8000-000000000006', 1, '2026-11-26T17:20:00.000Z',
         { data: '2026-11-26', tipo: 'saida_antecipada', pessoa: 'Chefia de exemplo', hora_saida: '17:00', texto: 'Saída mais cedo, a compensar na segunda.' }),
+      versao('44444444-0000-4000-8000-000000000008', '33333333-0000-4000-8000-000000000007', 1, '2026-11-10T19:35:00.000Z',
+        { data: '2026-11-10', tipo: 'horas_a_mais', hora_saida: '19:30', texto: 'Fiquei para fechar o mês (exemplo).' }),
     ],
     anexos: [{
       id: '55555555-0000-4000-8000-000000000001', user_id: QUEM, nota_id: '33333333-0000-4000-8000-000000000003',

@@ -7,11 +7,15 @@ export function configAno(ano, ctx) {
   if (c) return c;
   let valor = 0;
   let concelho = null;
+  let horario = { hora_entrada: null, hora_saida: null };
   let melhor = -Infinity;
   for (const [a, cfg] of ctx.anos) {
-    if (a < ano && a > melhor) { melhor = a; valor = cfg.valor_diario_cent; concelho = cfg.concelho ?? null; }
+    if (a < ano && a > melhor) {
+      melhor = a; valor = cfg.valor_diario_cent; concelho = cfg.concelho ?? null;
+      horario = { hora_entrada: cfg.hora_entrada ?? null, hora_saida: cfg.hora_saida ?? null };
+    }
   }
-  return { ano, inicio: `${ano}-01-01`, dias_ferias: 22, ferias_transitadas: 0, valor_diario_cent: valor, carnaval: true, concelho };
+  return { ano, inicio: `${ano}-01-01`, dias_ferias: 22, ferias_transitadas: 0, valor_diario_cent: valor, carnaval: true, concelho, ...horario };
 }
 
 const cacheFeriados = new Map();

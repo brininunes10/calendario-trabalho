@@ -105,7 +105,8 @@ export function mostrarDefinicoes(el, { ano: anoPedido, foco } = {}) {
   // sujo: o formulário do ano tem alterações por guardar (não se redesenha por cima).
   // aviso: "Guardado." sobrevive ao redesenho que se segue a gravar.
   const estadoAno = { sujo: false, aviso: '' };
-  let focarConcelho = foco === 'concelho';
+  // Vindo de uma ligação do Mês: o campo a focar ('concelho' ou 'horario').
+  let focarCampo = { concelho: 'concelho', horario: 'horaEntrada' }[foco] ?? null;
   formAno.addEventListener('input', () => { Object.assign(estadoAno, { sujo: true, aviso: '', avisouPasso: null }); });
   for (const b of raiz.querySelectorAll('.def-ano [data-passo]')) {
     b.addEventListener('click', () => {
@@ -158,10 +159,10 @@ export function mostrarDefinicoes(el, { ano: anoPedido, foco } = {}) {
     // edição, o formulário fica como está e é redesenhado quando o foco sair (focusout).
     const aEditar = formAno.contains(document.activeElement) && document.activeElement.matches('input, select, textarea');
     if (formAno.dataset.ano !== String(ano) || !(estadoAno.sujo || aEditar)) desenharAno(formAno, ano, ctx, estadoAno, estado.hoje());
-    // Vindo da ligação do Mês: o foco vai uma vez para o concelho, no primeiro desenho que chega ao fim.
-    if (focarConcelho) {
-      focarConcelho = false;
-      const campo = formAno.querySelector('[name="concelho"]');
+    // Vindo da ligação do Mês: o foco vai uma vez para o campo, no primeiro desenho que chega ao fim.
+    if (focarCampo) {
+      const campo = formAno.querySelector(`[name="${focarCampo}"]`);
+      focarCampo = null;
       campo.scrollIntoView({ block: 'center' });
       campo.focus({ preventScroll: true });
     }
@@ -214,6 +215,14 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
         <span class="ajuda" id="def-transitadas-ajuda">Por gozar do ano anterior. Usar até 30 de abril.</span>
       </div>
     </div>
+    <fieldset class="campo def-horario" aria-describedby="def-horario-ajuda">
+      <legend>Horário normal</legend>
+      <div class="def-grelha">
+        <div class="campo"><label for="def-hora-entrada">Entrada</label><input id="def-hora-entrada" name="horaEntrada" type="time" value="${esc((v.hora_entrada ?? '').slice(0, 5))}"></div>
+        <div class="campo"><label for="def-hora-saida">Saída</label><input id="def-hora-saida" name="horaSaida" type="time" value="${esc((v.hora_saida ?? '').slice(0, 5))}"></div>
+      </div>
+      <span class="ajuda" id="def-horario-ajuda">Para o banco de horas: as notas com horas comparam-se com este horário. Vazio, não se conta.</span>
+    </fieldset>
     <div class="campo">
       <label for="def-concelho">Concelho (feriado municipal)</label>
       ${selectConcelho('def-concelho', ano, v.concelho, 'def-concelho-ajuda')}
@@ -248,13 +257,17 @@ function desenharAno(form, ano, ctx, estadoAno, hoje) {
     const cent = paraCent(f.valor.value);
     if (cent == null || Number.isNaN(cent)) return falha('Escreva o valor diário em euros, por exemplo 6,00.', f.valor);
     if (cent > MAX_VALOR_DIARIO_CENT) return falha(ERRO_VALOR_DIARIO, f.valor);
+    const horaEntrada = f.horaEntrada.value || null;
+    const horaSaida = f.horaSaida.value || null;
+    if (!horaEntrada !== !horaSaida) return falha('Escreva a hora de entrada e a de saída, ou deixe as duas vazias.', horaEntrada ? f.horaSaida : f.horaEntrada);
+    if (horaEntrada && horaSaida <= horaEntrada) return falha('A hora de saída tem de ser depois da de entrada.', f.horaSaida);
     const botao = form.querySelector('[type="submit"]');
     ocupar([botao], true);
     try {
       await estado.sync.aplicar({
         tabela: 'anos',
         tipo: 'upsert',
-        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked, concelho: f.concelho.value || null },
+        linha: { ano, inicio: f.inicio.value, dias_ferias: diasFerias, ferias_transitadas: transitadas, valor_diario_cent: cent, carnaval: f.carnaval.checked, concelho: f.concelho.value || null, hora_entrada: horaEntrada, hora_saida: horaSaida },
       });
     } catch (erro) {
       console.error(erro);
@@ -722,7 +735,7 @@ function montarImportar(caixa) {
             ops.push({
               tabela: 'anos',
               tipo: 'upsert',
-              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval, concelho: cfg.concelho ?? null },
+              linha: { ano: folha.ano, inicio: cfg.inicio, dias_ferias: cfg.dias_ferias, ferias_transitadas: cfg.ferias_transitadas, valor_diario_cent: cfg.valor_diario_cent, carnaval: cfg.carnaval, concelho: cfg.concelho ?? null, hora_entrada: cfg.hora_entrada ?? null, hora_saida: cfg.hora_saida ?? null },
             });
           }
           for (const [data, tipo] of prepararImportacao(folha, ctx, cfg, estado.hoje()).gravar) {

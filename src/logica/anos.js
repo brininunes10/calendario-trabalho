@@ -20,6 +20,8 @@ export function propostaAno(ano, ctx, hoje) {
     valor_diario_cent: anterior.valor_diario_cent,
     carnaval: anterior.carnaval,
     concelho: anterior.concelho ?? null,
+    hora_entrada: anterior.hora_entrada ?? null,
+    hora_saida: anterior.hora_saida ?? null,
   };
 }
 

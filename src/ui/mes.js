@@ -9,7 +9,8 @@ import { comProposta } from '../logica/anos.js';
 import { euros, nomeMes, nomeDia, diaEMes } from '../logica/formato.js';
 import { abrirDia } from './dia.js';
 import { abrirRecibo } from './recibo.js';
-import { esc, aparencia, lerNotas, cartaoNota, linhaLicenca } from './util.js';
+import { esc, aparencia, lerNotas, cartaoNota, linhaLicenca, linhaBanco } from './util.js';
+import { bancoDeHoras } from '../logica/horas.js';
 
 const SETA = (d) => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -77,7 +78,7 @@ export function mostrarMes(el, { ano, mes }) {
   async function desenhar() {
     const minha = ++vez;
     const hoje = estado.hoje();
-    const [lido, notas] = await Promise.all([estado.ctx(), lerNotas({ mes: chave })]);
+    const [lido, notas, notasAno] = await Promise.all([estado.ctx(), lerNotas({ mes: chave }), lerNotas({ ano })]);
     if (minha !== vez || !el.contains(raiz)) return;
     // Ano sem linha: os valores propostos, como nas Definições (não se grava nada).
     const ctx = comProposta(ano, lido, hoje);
@@ -89,10 +90,10 @@ export function mostrarMes(el, { ano, mes }) {
       grelha.addEventListener('animationend', () => delete grelha.dataset.entrada, { once: true });
       lado = 0;
     }
-    desenharResumo(raiz.querySelector('.resumo'), ano, mes, ctx, hoje);
+    desenharResumo(raiz.querySelector('.resumo'), ano, mes, ctx, hoje, bancoDeHoras(notas, ctx));
     // Na lista do mês, por ordem do calendário.
     desenharNotas(raiz.querySelector('.notas-mes'), notas, chave, mes);
-    desenharAno(raiz.querySelector('.resumo-ano'), ano, ctx, hoje);
+    desenharAno(raiz.querySelector('.resumo-ano'), ano, ctx, hoje, bancoDeHoras(notasAno, ctx));
   }
   desenhar();
 }
@@ -162,7 +163,7 @@ export function fraseRecibo(c, mes, valorDiario) {
   return frase;
 }
 
-function desenharResumo(caixa, ano, mes, ctx, hoje) {
+function desenharResumo(caixa, ano, mes, ctx, hoje, banco) {
   const tm = totaisMes(ano, mes, ctx, hoje);
   const valor = configAno(ano, ctx).valor_diario_cent;
   const recibo = ctx.recibos.get(`${ano}-${String(mes).padStart(2, '0')}`) ?? null;
@@ -178,6 +179,7 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
     <div class="subsidio"><span>Subsídio de alimentação</span><b>${euros(tm.subsidioCent)}</b></div>
     <p class="diferenca">${fraseRecibo(c, mes, valor)}</p>
     ${naLicenca}
+    ${linhaBanco(banco, 'Banco de horas do mês')}
     ${configAno(ano, ctx).concelho ? '' : `<p class="sem-concelho">Escolha o seu concelho nas <a href="#definicoes" class="ir-concelho">Definições</a> para contar o feriado municipal.</p>`}
     <button type="button" class="botao-sec botao-recibo">${recibo ? 'Alterar recibo' : 'Registar recibo'}</button>`;
   const botao = caixa.querySelector('.botao-recibo');
@@ -185,6 +187,10 @@ function desenharResumo(caixa, ano, mes, ctx, hoje) {
   caixa.querySelector('.ir-concelho')?.addEventListener('click', (e) => {
     e.preventDefault();
     irPara('definicoes', { ano, foco: 'concelho' });
+  });
+  caixa.querySelector('.ir-horario')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    irPara('definicoes', { ano, foco: 'horario' });
   });
   if (tinhaFoco) botao.focus({ preventScroll: true });
 }
@@ -203,7 +209,7 @@ function desenharNotas(caixa, notas, chave, mes) {
   }
 }
 
-function desenharAno(caixa, ano, ctx, hoje) {
+function desenharAno(caixa, ano, ctx, hoje, banco) {
   const t = totaisAno(ano, ctx, hoje);
   caixa.innerHTML = `<h2>${ano}</h2>
     <div class="numeros">
@@ -211,7 +217,8 @@ function desenharAno(caixa, ano, ctx, hoje) {
       <div class="numero"><b>${t.feriasPorGozar}</b><span>férias por gozar</span></div>
       <div class="numero"><b>${t.licenca}</b><span>dias de licença</span></div>
     </div>
-    <div class="subsidio"><span>Subsídio no ano</span><b>${euros(t.subsidioCent)}</b></div>`;
+    <div class="subsidio"><span>Subsídio no ano</span><b>${euros(t.subsidioCent)}</b></div>
+    ${banco.contadas || banco.consultas ? linhaBanco(banco, 'Banco de horas no ano') : ''}`;
 }
 
 // Teclas ← → mudam de mês (sem folha aberta e fora de campos de texto).
